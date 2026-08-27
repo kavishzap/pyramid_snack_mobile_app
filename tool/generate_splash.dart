@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:image/image.dart' as img;
 
 void main() {
-  final logoBytes = File('assets/logo.jpg').readAsBytesSync();
+  final logoBytes = File('assets/lokalpos.png').readAsBytesSync();
   final logo = img.decodeImage(logoBytes);
   if (logo == null) {
-    stderr.writeln('Could not decode assets/logo.jpg');
+    stderr.writeln('Could not decode assets/lokalpos.png');
     exit(1);
   }
 
@@ -34,9 +34,11 @@ void _writePaddedSplash({
   required int maxLogoSize,
 }) {
   final canvas = img.Image(width: canvasSize, height: canvasSize);
-  img.fill(canvas, color: img.ColorRgb8(246, 245, 242));
+  img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
 
-  final scale = maxLogoSize / logo.width;
+  final scaleW = maxLogoSize / logo.width;
+  final scaleH = maxLogoSize / logo.height;
+  final scale = scaleW < scaleH ? scaleW : scaleH;
   final width = (logo.width * scale).round();
   final height = (logo.height * scale).round();
   final resized = img.copyResize(logo, width: width, height: height);

@@ -12,6 +12,7 @@ import 'features/auth/data/mpin_service.dart';
 import 'features/menu/data/repositories/menu_repository.dart';
 import 'features/menu/presentation/bloc/cart_cubit.dart';
 import 'features/company/data/company_service.dart';
+import 'features/order/data/gl_accounts_service.dart';
 import 'features/order/data/repositories/order_repository.dart';
 
 Future<void> main() async {
@@ -20,6 +21,8 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
   ]);
 
   await Env.load();
@@ -35,11 +38,17 @@ Future<void> main() async {
   );
 
   final companyService = CompanyService();
-  final authService = AuthService(companyService: companyService);
+  final glAccountsService = GlAccountsService();
+  final authService = AuthService(
+    companyService: companyService,
+    glAccountsService: glAccountsService,
+  );
   final mpinService = MpinService();
   final appSession = AppSession();
   final menuRepository = MenuRepository();
-  final orderRepository = OrderRepository();
+  final orderRepository = OrderRepository(
+    glAccountsService: glAccountsService,
+  );
   final cartCubit = CartCubit();
   final appRouter = AppRouter(
     authService: authService,

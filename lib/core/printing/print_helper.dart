@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../features/order/data/models/order_model.dart';
+import 'printer_config.dart';
 import 'printer_picker_sheet.dart';
 import 'thermal_printer_service.dart';
 
@@ -11,6 +12,19 @@ Future<void> printOrderReceipt(BuildContext context, OrderModel order) {
     context,
     onPrint: () => ThermalPrinterService.instance.printOrder(order),
     successMessage: '${order.orderNumber} sent to printer',
+  );
+}
+
+/// Always asks which printer to use (for kitchen tickets).
+Future<void> printKitchenTicket(BuildContext context, OrderModel order) {
+  return _printWithPicker(
+    context,
+    onPrint: () => ThermalPrinterService.instance.printKitchenTicket(order),
+    successMessage: '${order.orderNumber} sent to kitchen',
+    alwaysPickPrinter: true,
+    savePrinter: false,
+    pickerTitle: 'Select Kitchen Printer',
+    pickerSubtitle: 'Choose the kitchen printer for this ticket.',
   );
 }
 
@@ -64,6 +78,10 @@ Future<void> _printWithPicker(
   BuildContext context, {
   required Future<void> Function() onPrint,
   required String successMessage,
+  bool alwaysPickPrinter = false,
+  bool savePrinter = true,
+  String pickerTitle = 'Select Printer',
+  String pickerSubtitle = 'Choose a Bluetooth or USB thermal printer.',
 }) async {
   if (!Platform.isAndroid && !Platform.isIOS) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -75,14 +93,24 @@ Future<void> _printWithPicker(
   }
 
   final service = ThermalPrinterService.instance;
-  var printer = await service.loadSavedPrinter();
+  SavedPrinter? printer;
+
+  if (!alwaysPickPrinter) {
+    printer = await service.loadSavedPrinter();
+  }
 
   if (printer == null) {
     if (!context.mounted) return;
-    printer = await showPrinterPickerSheet(context);
+    printer = await showPrinterPickerSheet(
+      context,
+      title: pickerTitle,
+      subtitle: pickerSubtitle,
+    );
     if (printer == null) return;
 
-    final connected = await service.connectSavedOr(printer);
+    final connected = savePrinter
+        ? await service.connectSavedOr(printer)
+        : await service.connect(printer);
     if (!connected) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

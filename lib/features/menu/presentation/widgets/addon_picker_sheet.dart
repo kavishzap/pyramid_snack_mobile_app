@@ -5,26 +5,38 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../data/models/cart_addon_model.dart';
 import '../../data/models/product_model.dart';
-import '../../data/repositories/menu_repository.dart';
 
 Future<List<CartAddOn>> showAddOnPickerSheet({
   required BuildContext context,
   required List<ProductModel> addOnProducts,
+  String categoryName = 'Add ons',
+  String? parentCategoryName,
 }) {
   return showModalBottomSheet<List<CartAddOn>>(
     context: context,
     isScrollControlled: true,
+    backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (sheetContext) => _AddOnPickerSheet(addOnProducts: addOnProducts),
+    builder: (sheetContext) => _AddOnPickerSheet(
+      addOnProducts: addOnProducts,
+      categoryName: categoryName,
+      parentCategoryName: parentCategoryName,
+    ),
   ).then((value) => value ?? <CartAddOn>[]);
 }
 
 class _AddOnPickerSheet extends StatefulWidget {
-  const _AddOnPickerSheet({required this.addOnProducts});
+  const _AddOnPickerSheet({
+    required this.addOnProducts,
+    required this.categoryName,
+    this.parentCategoryName,
+  });
 
   final List<ProductModel> addOnProducts;
+  final String categoryName;
+  final String? parentCategoryName;
 
   @override
   State<_AddOnPickerSheet> createState() => _AddOnPickerSheetState();
@@ -100,19 +112,53 @@ class _AddOnPickerSheetState extends State<_AddOnPickerSheet> {
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
               child: Row(
                 children: [
-                  Text('Select Add-ons', style: theme.textTheme.titleLarge),
-                  const Spacer(),
-                  Text(
-                    MenuRepository.addOnCategoryName,
-                    style: theme.textTheme.bodyMedium,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.categoryName,
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          widget.parentCategoryName == null ||
+                                  widget.parentCategoryName!.trim().isEmpty
+                              ? 'Choose extras from this category'
+                              : 'Extras for ${widget.parentCategoryName}',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${widget.addOnProducts.length}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.accent,
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
             if (widget.addOnProducts.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(32),
-                child: Text('No add-on products available.'),
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'No add-ons for this category.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium,
+                ),
               )
             else
               Flexible(

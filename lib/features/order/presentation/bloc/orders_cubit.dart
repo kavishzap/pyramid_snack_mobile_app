@@ -11,10 +11,16 @@ class OrdersCubit extends Cubit<OrdersState> {
   final OrderRepository _repository;
 
   Future<void> loadOrders() async {
-    emit(state.copyWith(status: OrdersStatus.loading, clearError: true));
+    emit(
+      state.copyWith(
+        status: OrdersStatus.loading,
+        clearError: true,
+        clearFilters: true,
+      ),
+    );
 
     try {
-      final orders = await _repository.getOrdersLast48Hours();
+      final orders = await _repository.getOrders();
       emit(
         state.copyWith(
           status: OrdersStatus.loaded,
@@ -44,7 +50,33 @@ class OrdersCubit extends Cubit<OrdersState> {
     emit(state.copyWith(clearFilters: true));
   }
 
-  Future<bool> deletePendingOrder(int orderId) async {
+  Future<bool> cancelOrder(String orderId) async {
+    try {
+      await _repository.cancelOrder(orderId);
+      emit(
+        state.copyWith(
+          orders: [
+            for (final order in state.orders)
+              if (order.id == orderId)
+                order.copyWith(statusValue: 'cancelled')
+              else
+                order,
+          ],
+          clearError: true,
+        ),
+      );
+      return true;
+    } catch (_) {
+      emit(
+        state.copyWith(
+          errorMessage: 'Could not cancel order. Please try again.',
+        ),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> deletePendingOrder(String orderId) async {
     try {
       await _repository.deletePendingOrder(orderId);
       emit(

@@ -23,23 +23,33 @@ class LocalCompanyService {
     return File('${dir.path}/$_logoFileName');
   }
 
+  bool _isRemoteLogo(String value) {
+    return value.startsWith('http://') || value.startsWith('https://');
+  }
+
   Future<void> save(CompanyModel company) async {
     final prefs = await _preferences;
     final logoFile = await _logoFile;
     var hasLocalLogo = false;
+    String? logoUrl;
 
     final logoSource = company.companyLogo?.trim();
     if (logoSource != null && logoSource.isNotEmpty) {
-      final bytes = ImageBytesUtils.decodeBase64Image(logoSource);
-      if (bytes != null && bytes.isNotEmpty) {
-        await logoFile.writeAsBytes(bytes, flush: true);
-        hasLocalLogo = true;
+      if (_isRemoteLogo(logoSource)) {
+        logoUrl = logoSource;
+        await _deleteLogoFile(logoFile);
       } else {
-        final existingFile = File(logoSource);
-        if (await existingFile.exists()) {
+        final bytes = ImageBytesUtils.decodeBase64Image(logoSource);
+        if (bytes != null && bytes.isNotEmpty) {
+          await logoFile.writeAsBytes(bytes, flush: true);
           hasLocalLogo = true;
         } else {
-          await _deleteLogoFile(logoFile);
+          final existingFile = File(logoSource);
+          if (await existingFile.exists()) {
+            hasLocalLogo = true;
+          } else {
+            await _deleteLogoFile(logoFile);
+          }
         }
       }
     } else {
@@ -49,8 +59,18 @@ class LocalCompanyService {
     await prefs.setString(
       _storageKey,
       jsonEncode({
+        'id': company.id,
         'company_username': company.companyUsername,
         'address': company.address,
+        'email': company.email,
+        'phone': company.phone,
+        'brn': company.brn,
+        'vat_registered': company.vatRegistered,
+        'vat_number': company.vatNumber,
+        'vat_rate': company.vatRate,
+        'currency_code': company.currencyCode,
+        'logo_url': logoUrl,
+        'is_active': company.isActive,
         'has_local_logo': hasLocalLogo,
       }),
     );
@@ -65,17 +85,23 @@ class LocalCompanyService {
       final json = jsonDecode(raw) as Map<String, dynamic>;
       final logoFile = await _logoFile;
       final hasLocalLogo = json['has_local_logo'] == true;
-      String? logoPath;
+      String? logo;
 
       if (hasLocalLogo && await logoFile.exists()) {
-        logoPath = logoFile.path;
+        logo = logoFile.path;
+      } else {
+        final logoUrl = json['logo_url'] as String?;
+        if (logoUrl != null && logoUrl.isNotEmpty) {
+          logo = logoUrl;
+        }
       }
 
-      return CompanyModel(
-        companyUsername: json['company_username'] as String? ?? '',
-        address: json['address'] as String?,
-        companyLogo: logoPath,
-      );
+      return CompanyModel.fromJson({
+        ...json,
+        'logo_url': logo,
+        'company_logo': logo,
+        'name': json['name'] ?? json['company_username'],
+      });
     } catch (_) {
       return null;
     }

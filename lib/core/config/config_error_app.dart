@@ -8,7 +8,7 @@ class ConfigErrorApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Lajoupa Order',
+      title: 'Lokal POS',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       home: const Scaffold(

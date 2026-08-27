@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/widgets/app_button.dart';
+import '../../../../app.dart';
 import '../../../../core/printing/print_helper.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../menu/presentation/widgets/menu_empty_state.dart';
 import '../../../menu/presentation/widgets/menu_shimmer.dart';
 import '../../data/models/order_model.dart';
 import '../bloc/orders_cubit.dart';
 import '../bloc/orders_state.dart';
-import '../widgets/compile_bill_sheet.dart';
 import '../widgets/order_card.dart';
 
 class ViewOrdersPage extends StatefulWidget {
@@ -22,27 +21,29 @@ class ViewOrdersPage extends StatefulWidget {
 }
 
 class _ViewOrdersPageState extends State<ViewOrdersPage> {
-  final _tableController = TextEditingController();
-  final _nameController = TextEditingController();
-
   @override
   void initState() {
     super.initState();
     context.read<OrdersCubit>().loadOrders();
   }
 
-  @override
-  void dispose() {
-    _tableController.dispose();
-    _nameController.dispose();
-    super.dispose();
+  Future<void> _refreshOrders() async {
+    await context.read<OrdersCubit>().loadOrders();
   }
 
   void _printOrder(OrderModel order) {
     printOrderReceipt(context, order);
   }
 
-  Future<void> _confirmAndDelete(OrderModel order) async {
+  void _sendToKitchen(OrderModel order) {
+    printKitchenTicket(context, order);
+  }
+
+  void _splitBill() {
+    context.goToSplitBill();
+  }
+
+  Future<void> _confirmAndCancel(OrderModel order) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -50,21 +51,21 @@ class _ViewOrdersPageState extends State<ViewOrdersPage> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          title: const Text('Delete order?'),
+          title: const Text('Cancel order?'),
           content: Text(
-            'Permanently delete ${order.orderNumber}? This cannot be undone.',
+            'Cancel ${order.orderNumber}? It will stay in the list as cancelled and will not be included in compiled bills.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const Text('Keep'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.error,
               ),
-              child: const Text('Delete'),
+              child: const Text('Cancel order'),
             ),
           ],
         );
@@ -73,16 +74,15 @@ class _ViewOrdersPageState extends State<ViewOrdersPage> {
 
     if (confirmed != true || !mounted) return;
 
-    final deleted =
-        await context.read<OrdersCubit>().deletePendingOrder(order.id);
+    final cancelled = await context.read<OrdersCubit>().cancelOrder(order.id);
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          deleted
-              ? '${order.orderNumber} deleted'
-              : 'Could not delete ${order.orderNumber}. Please try again.',
+          cancelled
+              ? '${order.orderNumber} cancelled'
+              : 'Could not cancel ${order.orderNumber}. Please try again.',
         ),
       ),
     );
@@ -90,8 +90,15 @@ class _ViewOrdersPageState extends State<ViewOrdersPage> {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final isLandscape = size.width > size.height;
+    final useSplit = isLandscape && size.width >= 700;
+    final padding = useSplit ? 24.0 : 20.0;
+
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
+        backgroundColor: AppColors.background,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => context.pop(),
@@ -104,7 +111,7 @@ class _ViewOrdersPageState extends State<ViewOrdersPage> {
             tooltip: 'Printer setup',
           ),
           IconButton(
-            onPressed: () => context.read<OrdersCubit>().loadOrders(),
+            onPressed: _refreshOrders,
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
           ),
@@ -122,134 +129,129 @@ class _ViewOrdersPageState extends State<ViewOrdersPage> {
               title: 'Could not load orders',
               message: state.errorMessage ?? 'Please try again.',
               actionLabel: 'Retry',
-              onAction: () => context.read<OrdersCubit>().loadOrders(),
+              onAction: _refreshOrders,
             );
           }
 
-          final filteredOrders = state.filteredOrders;
-          final ordersCubit = context.read<OrdersCubit>();
-
           return Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _refreshOrders,
+                  child: state.orders.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const [
+                            SizedBox(height: 120),
+                            MenuEmptyState(
+                              icon: Icons.receipt_long_outlined,
+                              title: 'No orders yet',
+                              message:
+                                  'Place an order and it will show up here.',
+                            ),
+                          ],
+                        )
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            padding,
+                            8,
+                            padding,
+                            20,
+                          ),
+                          itemCount: state.orders.length + 1,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 14),
+                          itemBuilder: (context, index) {
+                            if (index == 0) {
+                              return Text(
+                                '${state.orders.length} orders',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              );
+                            }
+                            final order = state.orders[index - 1];
+                            return OrderCard(
+                              order: order,
+                              compact: isLandscape,
+                              onPrint: () => _printOrder(order),
+                              onSendToKitchen: order.isCancelled
+                                  ? null
+                                  : () => _sendToKitchen(order),
+                              onCancel: order.canCancel
+                                  ? () => _confirmAndCancel(order)
+                                  : null,
+                            );
+                          },
+                        ),
+                ),
+              ),
+              _ActionBar(
+                canCompile: state.billableOrders.isNotEmpty,
+                onCompile: () => context.goToCompileBill(),
+                onSplit: _splitBill,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({
+    required this.canCompile,
+    required this.onCompile,
+    required this.onSplit,
+  });
+
+  final bool canCompile;
+  final VoidCallback onCompile;
+  final VoidCallback onSplit;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: const Border(top: BorderSide(color: AppColors.border)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: 0.06),
+            blurRadius: 18,
+            offset: const Offset(0, -6),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Row(
+            children: [
+              Expanded(
                 child: AppButton(
                   label: 'Compile Bill',
                   icon: Icons.receipt_long_outlined,
                   variant: AppButtonVariant.outline,
                   height: 48,
-                  isEnabled: state.orders.isNotEmpty,
-                  onPressed: () => showCompileBillSheet(
-                    context: context,
-                    orders: state.orders,
-                  ),
+                  isEnabled: canCompile,
+                  onPressed: onCompile,
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _tableController,
-                        onChanged: ordersCubit.updateTableFilter,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: const InputDecoration(
-                          labelText: 'Table',
-                          hintText: 'e.g. 12',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _nameController,
-                        onChanged: ordersCubit.updateNameFilter,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Name',
-                          hintText: 'Customer name',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (state.hasActiveFilters)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () {
-                        _tableController.clear();
-                        _nameController.clear();
-                        ordersCubit.clearFilters();
-                      },
-                      child: const Text('Clear filters'),
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    state.hasActiveFilters
-                        ? 'Showing ${filteredOrders.length} of ${state.orders.length} order(s)'
-                        : 'Last 48 hours • ${state.orders.length} order(s)',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-              ),
+              const SizedBox(width: 10),
               Expanded(
-                child: state.orders.isEmpty
-                    ? const MenuEmptyState(
-                        icon: Icons.receipt_long_outlined,
-                        title: 'No orders yet',
-                        message:
-                            'Orders from the last 48 hours will appear here.',
-                      )
-                    : filteredOrders.isEmpty
-                        ? MenuEmptyState(
-                            icon: Icons.search_off_rounded,
-                            title: 'No matching orders',
-                            message:
-                                'Try a different table number or customer name.',
-                            actionLabel: 'Clear filters',
-                            onAction: () {
-                              _tableController.clear();
-                              _nameController.clear();
-                              ordersCubit.clearFilters();
-                            },
-                          )
-                        : RefreshIndicator(
-                            onRefresh: () =>
-                                context.read<OrdersCubit>().loadOrders(),
-                            child: ListView.builder(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                              itemCount: filteredOrders.length,
-                              itemBuilder: (context, index) {
-                                final order = filteredOrders[index];
-                                return OrderCard(
-                                  order: order,
-                                  onPrint: () => _printOrder(order),
-                                  onDelete: order.status
-                                      ? null
-                                      : () => _confirmAndDelete(order),
-                                );
-                              },
-                            ),
-                          ),
+                child: AppButton(
+                  label: 'Split Bill',
+                  icon: Icons.call_split_rounded,
+                  height: 48,
+                  isEnabled: canCompile,
+                  onPressed: onSplit,
+                ),
               ),
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }

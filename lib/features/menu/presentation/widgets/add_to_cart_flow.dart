@@ -45,16 +45,20 @@ Future<void> handleAddToCartFlow({
   final menuCubit = context.read<MenuCubit>();
   final cartCubit = context.read<CartCubit>();
 
-  final wantsAddOns = await showAddOnPromptDialog(context);
-  if (!context.mounted) return;
-
   var addOns = <CartAddOn>[];
-  if (wantsAddOns == null) {
-    addOns = await showAddOnPickerSheet(
-      context: context,
-      addOnProducts: menuCubit.addOnProducts,
-    );
+  if (product.allowAddOn) {
+    final wantsAddOns = await showAddOnPromptDialog(context);
     if (!context.mounted) return;
+
+    if (wantsAddOns == null) {
+      addOns = await showAddOnPickerSheet(
+        context: context,
+        addOnProducts: menuCubit.addOnProductsFor(product),
+        categoryName: menuCubit.addOnCategoryLabel,
+        parentCategoryName: product.productCategory,
+      );
+      if (!context.mounted) return;
+    }
   }
 
   cartCubit.addItem(
@@ -72,6 +76,9 @@ Future<void> handleAddToCartFlow({
   );
 
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Added to cart')),
+    const SnackBar(
+      content: Text('Added to cart'),
+      duration: Duration(seconds: 1),
+    ),
   );
 }

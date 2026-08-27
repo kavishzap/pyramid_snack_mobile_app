@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../app.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/validators.dart';
-import '../../../core/widgets/app_brand_logo.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/mpin_input.dart';
+import 'widgets/auth_layout.dart';
 
 class ConfirmMpinScreen extends StatefulWidget {
   const ConfirmMpinScreen({super.key, this.pendingMpin});
@@ -97,89 +97,65 @@ class _ConfirmMpinScreenState extends State<ConfirmMpinScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     if (widget.pendingMpin == null) {
       return const Scaffold(
+        backgroundColor: AppColors.background,
         body: Center(child: CircularProgressIndicator()),
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Confirm MPIN'),
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: IntrinsicHeight(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 40),
-                      const Center(
-                        child: AppBrandLogo(size: 72, borderRadius: 20),
-                      ),
-                      const SizedBox(height: 28),
-                      Text(
-                        'Confirm your MPIN',
-                        style: theme.textTheme.headlineMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Re-enter your 4-digit PIN to confirm.',
-                        style: theme.textTheme.bodyMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 40),
-                      MpinInput(
-                        controller: _mpinController,
-                        autofocus: true,
-                        onCompleted: _confirm,
-                      ),
-                      if (_errorMessage != null) ...[
-                        const SizedBox(height: 20),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.errorSoft,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AppColors.error.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          child: Text(
-                            _errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: AppColors.error,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
-                      const SizedBox(height: 24),
-                      AppButton(
-                        label: 'Confirm MPIN',
-                        isLoading: _isLoading,
-                        onPressed: _confirm,
-                        isEnabled: _mpinController.text.length == 4,
-                      ),
-                      const SizedBox(height: 24),
-                    ],
-                  ),
+    return AuthScreenShell(
+      cardBuilder: (compact) {
+        final theme = Theme.of(context);
+
+        return AuthCard(
+          compact: compact,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  tooltip: 'Back',
+                  onPressed: _isLoading ? null : () => context.goToCreateMpin(),
+                  icon: const Icon(Icons.arrow_back_rounded),
                 ),
               ),
-            );
-          },
-        ),
-      ),
+              Text(
+                'Confirm your MPIN',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontSize: compact ? 22 : 26,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Re-enter your 4-digit PIN to confirm.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              SizedBox(height: compact ? 20 : 28),
+              MpinInput(
+                controller: _mpinController,
+                autofocus: true,
+                compact: compact,
+                onCompleted: _confirm,
+              ),
+              if (_errorMessage != null) ...[
+                SizedBox(height: compact ? 14 : 18),
+                AuthErrorBanner(message: _errorMessage!),
+              ],
+              SizedBox(height: compact ? 20 : 28),
+              AppButton(
+                label: 'Confirm MPIN',
+                icon: Icons.check_rounded,
+                height: compact ? 48 : 52,
+                isLoading: _isLoading,
+                onPressed: _confirm,
+                isEnabled: _mpinController.text.length == 4,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

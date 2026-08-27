@@ -29,6 +29,12 @@ class _SplashScreenState extends State<SplashScreen> {
 
     await authService.ensureValidSession();
 
+    if (authService.isAuthenticated) {
+      try {
+        await authService.glAccountsService.syncForCurrentTenant();
+      } catch (_) {}
+    }
+
     if (!mounted) return;
 
     final rememberedUserId = await authService.savedUserId();
@@ -61,14 +67,15 @@ class _SplashScreenState extends State<SplashScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
+      backgroundColor: Colors.white,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const AppBrandLogo(),
+            const AppBrandLogo(size: 112, borderRadius: 24),
             const SizedBox(height: 24),
             Text(
-              'Lajoupa Order',
+              'Lokal POS',
               style: theme.textTheme.titleLarge,
             ),
             const SizedBox(height: 8),

@@ -15,6 +15,7 @@ class AppButton extends StatelessWidget {
     this.icon,
     this.fullWidth = true,
     this.height = 52,
+    this.dense = false,
   });
 
   final String label;
@@ -25,8 +26,46 @@ class AppButton extends StatelessWidget {
   final IconData? icon;
   final bool fullWidth;
   final double height;
+  final bool dense;
 
   bool get _enabled => isEnabled && !isLoading && onPressed != null;
+
+  ButtonStyle _materialStyle({
+    required Color background,
+    required Color foreground,
+    Color? disabledBackground,
+    BorderSide? side,
+  }) {
+    return ButtonStyle(
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return disabledBackground ?? AppColors.disabled;
+        }
+        return background;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return AppColors.disabledText;
+        }
+        return foreground;
+      }),
+      minimumSize: WidgetStateProperty.all(
+        Size(fullWidth ? double.infinity : 0, height),
+      ),
+      fixedSize: WidgetStateProperty.all(
+        Size(fullWidth ? double.infinity : 0, height),
+      ),
+      padding: WidgetStateProperty.all(
+        EdgeInsets.symmetric(horizontal: dense ? 10 : 16),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      elevation: WidgetStateProperty.all(0),
+      side: side == null ? null : WidgetStateProperty.all(side),
+      shape: WidgetStateProperty.all(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,77 +80,50 @@ class AppButton extends StatelessWidget {
           child: child,
         );
       case AppButtonVariant.secondary:
-        button = SizedBox(
-          height: height,
-          child: ElevatedButton(
-            onPressed: _enabled ? onPressed : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.onPrimary,
-              disabledBackgroundColor: AppColors.disabled,
-              disabledForegroundColor: AppColors.disabledText,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: child,
+        button = ElevatedButton(
+          onPressed: _enabled ? onPressed : null,
+          style: _materialStyle(
+            background: AppColors.primary,
+            foreground: AppColors.onPrimary,
           ),
+          child: child,
         );
       case AppButtonVariant.outline:
-        button = SizedBox(
-          height: height,
-          child: OutlinedButton(
-            onPressed: _enabled ? onPressed : null,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.textPrimary,
-              side: const BorderSide(color: AppColors.borderStrong),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: child,
+        button = OutlinedButton(
+          onPressed: _enabled ? onPressed : null,
+          style: _materialStyle(
+            background: Colors.transparent,
+            foreground: AppColors.textPrimary,
+            side: const BorderSide(color: AppColors.borderStrong),
           ),
+          child: child,
         );
       case AppButtonVariant.success:
-        button = SizedBox(
-          height: height,
-          child: FilledButton(
-            onPressed: _enabled ? onPressed : null,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.success,
-              foregroundColor: AppColors.onSuccess,
-              disabledBackgroundColor: AppColors.disabled,
-              disabledForegroundColor: AppColors.disabledText,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: child,
+        button = FilledButton(
+          onPressed: _enabled ? onPressed : null,
+          style: _materialStyle(
+            background: AppColors.success,
+            foreground: AppColors.onSuccess,
           ),
+          child: child,
         );
       case AppButtonVariant.danger:
-        button = SizedBox(
-          height: height,
-          child: OutlinedButton(
-            onPressed: _enabled ? onPressed : null,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.error,
-              side: BorderSide(
-                color: AppColors.error.withValues(alpha: 0.45),
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+        button = OutlinedButton(
+          onPressed: _enabled ? onPressed : null,
+          style: _materialStyle(
+            background: Colors.transparent,
+            foreground: AppColors.error,
+            side: BorderSide(
+              color: AppColors.error.withValues(alpha: 0.45),
             ),
-            child: child,
           ),
+          child: child,
         );
     }
 
     if (!fullWidth) return button;
 
-    return SizedBox(width: double.infinity, child: button);
+    return button;
   }
 
   Widget _buildChild() {
@@ -129,10 +141,15 @@ class AppButton extends StatelessWidget {
       );
     }
 
+    final fontSize = dense ? 14.0 : 17.0;
+    final iconSize = dense ? 18.0 : 20.0;
+
     final text = Text(
       label,
-      style: const TextStyle(
-        fontSize: 17,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: fontSize,
         fontWeight: FontWeight.w600,
         letterSpacing: -0.2,
       ),
@@ -144,9 +161,9 @@ class AppButton extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 20),
-        const SizedBox(width: 8),
-        text,
+        Icon(icon, size: iconSize),
+        SizedBox(width: dense ? 6 : 8),
+        Flexible(child: text),
       ],
     );
   }

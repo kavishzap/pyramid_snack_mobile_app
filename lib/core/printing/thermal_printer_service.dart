@@ -108,7 +108,9 @@ class ThermalPrinterService {
     final allowed = await ensureBluetoothPermissions();
     if (!allowed) return false;
 
-    final alreadyConnected = await PrintBluetoothThermal.connectionStatus;
+    final alreadyConnected = await _bluetoothBool(
+      () => PrintBluetoothThermal.connectionStatus,
+    );
     if (alreadyConnected &&
         _activePrinter?.macAddress == mac &&
         _activePrinter?.type == PrinterConnectionType.bluetooth) {
@@ -117,8 +119,8 @@ class ThermalPrinterService {
 
     await _disconnect();
 
-    final connected = await PrintBluetoothThermal.connect(
-      macPrinterAddress: mac,
+    final connected = await _bluetoothBool(
+      () => PrintBluetoothThermal.connect(macPrinterAddress: mac),
     );
     if (!connected) return false;
 
@@ -168,33 +170,54 @@ class ThermalPrinterService {
   }
 
   Future<CompanyModel?> _loadCompany() async {
-    if (_cachedCompany != null) return _cachedCompany;
+    try {
+      if (_cachedCompany != null && _hasReceiptDetails(_cachedCompany!)) {
+        return _cachedCompany;
+      }
 
-    var company = await _companyService.getCachedCompany();
-    final missingLogo = company == null ||
-        company.companyLogo == null ||
-        company.companyLogo!.trim().isEmpty;
+      var company = await _companyService.getCachedCompany();
+      final missingLogo = company == null ||
+          company.companyLogo == null ||
+          company.companyLogo!.trim().isEmpty;
+      final missingReceiptDetails =
+          company == null || !_hasReceiptDetails(company);
 
-    if (missingLogo) {
-      company = await _companyService.syncForCurrentUser();
+      if (missingLogo || missingReceiptDetails) {
+        company = await _companyService.syncForCurrentUser();
+      }
+
+      return _cachedCompany = company;
+    } catch (_) {
+      _cachedCompany = null;
+      return null;
     }
+  }
 
-    return _cachedCompany = company;
+  bool _hasReceiptDetails(CompanyModel company) {
+    try {
+      final hasBrn = company.brn != null && company.brn!.trim().isNotEmpty;
+      final hasVat = company.vatRate != null;
+      return hasBrn || hasVat || company.vatRegistered == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> printOrder(OrderModel order) async {
-    try {
-      final company = await _loadCompany();
-      final bytes = await ReceiptBuilder.buildOrderReceipt(
-        order,
-        company: company,
-      );
-      await printBytes(bytes);
-    } on ThermalPrinterException {
-      rethrow;
-    } catch (e) {
-      throw ThermalPrinterException('Could not build receipt: $e');
-    }
+    final bytes = await _buildReceiptBytes(
+      () async {
+        final company = await _loadCompany();
+        return ReceiptBuilder.buildOrderReceipt(order, company: company);
+      },
+    );
+    await printBytes(bytes);
+  }
+
+  Future<void> printKitchenTicket(OrderModel order) async {
+    final bytes = await _buildReceiptBytes(
+      () => ReceiptBuilder.buildKitchenTicket(order),
+    );
+    await printBytes(bytes);
   }
 
   Future<void> printCompiledBill({
@@ -203,16 +226,31 @@ class ThermalPrinterService {
     required String customerName,
     required double total,
   }) async {
+    final bytes = await _buildReceiptBytes(
+      () async {
+        final company = await _loadCompany();
+        return ReceiptBuilder.buildCompiledBillReceipt(
+          orders: orders,
+          table: table,
+          customerName: customerName,
+          total: total,
+          company: company,
+        );
+      },
+    );
+    await printBytes(bytes);
+  }
+
+  Future<void> openCashDrawer() async {
+    final bytes = await _buildReceiptBytes(ReceiptBuilder.buildOpenDrawer);
+    await printBytes(bytes);
+  }
+
+  Future<List<int>> _buildReceiptBytes(
+    Future<List<int>> Function() build,
+  ) async {
     try {
-      final company = await _loadCompany();
-      final bytes = await ReceiptBuilder.buildCompiledBillReceipt(
-        orders: orders,
-        table: table,
-        customerName: customerName,
-        total: total,
-        company: company,
-      );
-      await printBytes(bytes);
+      return await build();
     } on ThermalPrinterException {
       rethrow;
     } catch (e) {
@@ -220,14 +258,12 @@ class ThermalPrinterService {
     }
   }
 
-  Future<void> openCashDrawer() async {
+  Future<bool> _bluetoothBool(Future<bool> Function() action) async {
     try {
-      final bytes = await ReceiptBuilder.buildOpenDrawer();
-      await printBytes(bytes);
-    } on ThermalPrinterException {
-      rethrow;
-    } catch (e) {
-      throw ThermalPrinterException('Could not open cash drawer: $e');
+      return await action();
+    } catch (_) {
+      // Native methods typed as bool sometimes complete with null.
+      return false;
     }
   }
 
@@ -242,8 +278,12 @@ class ThermalPrinterService {
           .map((value) => value & 0xFF)
           .toList(growable: false);
 
-      final success = await PrintBluetoothThermal.writeBytes(chunk);
-      if (!success) return false;
+      try {
+        final success = await PrintBluetoothThermal.writeBytes(chunk);
+        if (!success) return false;
+      } catch (_) {
+        // Some Android builds return null instead of true after a successful write.
+      }
 
       if (end < bytes.length) {
         await Future<void>.delayed(const Duration(milliseconds: 80));

@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/models/cart_addon_model.dart';
+import '../../data/models/cart_bol_selection.dart';
 
 class CartItem extends Equatable {
   const CartItem({
@@ -14,6 +15,8 @@ class CartItem extends Equatable {
     this.specialInstructions = '',
     this.image,
     this.addOns = const [],
+    this.bolSelections = const [],
+    this.isBolBundleItem = false,
   });
 
   final String productId;
@@ -25,6 +28,12 @@ class CartItem extends Equatable {
   final String specialInstructions;
   final String? image;
   final List<CartAddOn> addOns;
+  final List<CartBolSelection>? bolSelections;
+  final bool isBolBundleItem;
+
+  List<CartBolSelection> get bolSelectionLines => bolSelections ?? const [];
+
+  bool get isBolBundle => isBolBundleItem || bolSelectionLines.isNotEmpty;
 
   double get addOnsTotal =>
       addOns.fold(0.0, (sum, addon) => sum + addon.lineTotal);
@@ -43,6 +52,13 @@ class CartItem extends Equatable {
   }
 
   String get cartKey {
+    if (isBolBundle) {
+      final selectionKey = bolSelectionLines
+          .map((selection) => '${selection.productId}:${selection.quantity}')
+          .join('|');
+      return 'bol|$productName|$selectionKey';
+    }
+
     final addonKey =
         addOns.map((a) => '${a.productId}:${a.quantity}').join('|');
     return '$productId|$specialInstructions|$addonKey';
@@ -52,6 +68,8 @@ class CartItem extends Equatable {
     int? quantity,
     String? specialInstructions,
     List<CartAddOn>? addOns,
+    List<CartBolSelection>? bolSelections,
+    bool? isBolBundleItem,
   }) {
     return CartItem(
       productId: productId,
@@ -63,6 +81,8 @@ class CartItem extends Equatable {
       specialInstructions: specialInstructions ?? this.specialInstructions,
       image: image,
       addOns: addOns ?? this.addOns,
+      bolSelections: bolSelections ?? this.bolSelections ?? const [],
+      isBolBundleItem: isBolBundleItem ?? this.isBolBundleItem,
     );
   }
 
@@ -76,6 +96,16 @@ class CartItem extends Equatable {
         'special_instructions': specialInstructions,
         'image': image,
         'add_ons': addOns.map((addon) => addon.toJson()).toList(),
+        'bol_selections': bolSelectionLines
+            .map(
+              (selection) => {
+                'product_id': selection.productId,
+                'product_name': selection.productName,
+                'price': selection.price,
+                'quantity': selection.quantity,
+              },
+            )
+            .toList(),
         'line_total': lineTotal,
       };
 
@@ -90,6 +120,8 @@ class CartItem extends Equatable {
         specialInstructions,
         image,
         addOns,
+        bolSelections,
+        isBolBundleItem,
       ];
 }
 
@@ -97,14 +129,20 @@ class CartState extends Equatable {
   const CartState({
     this.items = const [],
     this.tableNumber = '',
+    this.diningTableId,
     this.customerName = '',
+    this.notes = '',
+    this.discountAmount = 0,
     this.isSubmitting = false,
     this.submitError,
   });
 
   final List<CartItem> items;
   final String tableNumber;
+  final String? diningTableId;
   final String customerName;
+  final String notes;
+  final double discountAmount;
   final bool isSubmitting;
   final String? submitError;
 
@@ -114,15 +152,26 @@ class CartState extends Equatable {
   double get subtotal =>
       items.fold(0.0, (total, item) => total + item.lineTotal);
 
+  double get total =>
+      _roundMoney((subtotal - discountAmount).clamp(0, double.infinity));
+
+  bool get hasValidDiscount =>
+      discountAmount >= 0 && discountAmount <= subtotal + 0.009;
+
   bool get canSubmit =>
       items.isNotEmpty &&
       tableNumber.trim().isNotEmpty &&
-      customerName.trim().isNotEmpty;
+      customerName.trim().isNotEmpty &&
+      hasValidDiscount;
 
   CartState copyWith({
     List<CartItem>? items,
     String? tableNumber,
+    String? diningTableId,
+    bool clearDiningTableId = false,
     String? customerName,
+    String? notes,
+    double? discountAmount,
     bool? isSubmitting,
     String? submitError,
     bool clearSubmitError = false,
@@ -130,7 +179,11 @@ class CartState extends Equatable {
     return CartState(
       items: items ?? this.items,
       tableNumber: tableNumber ?? this.tableNumber,
+      diningTableId:
+          clearDiningTableId ? null : diningTableId ?? this.diningTableId,
       customerName: customerName ?? this.customerName,
+      notes: notes ?? this.notes,
+      discountAmount: discountAmount ?? this.discountAmount,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       submitError: clearSubmitError ? null : submitError ?? this.submitError,
     );
@@ -140,7 +193,10 @@ class CartState extends Equatable {
   List<Object?> get props => [
         items,
         tableNumber,
+        diningTableId,
         customerName,
+        notes,
+        discountAmount,
         isSubmitting,
         submitError,
       ];
@@ -159,6 +215,10 @@ class CartCubit extends Cubit<CartState> {
       final existing = updated[existingIndex];
       updated[existingIndex] = existing.copyWith(
         quantity: existing.quantity + item.quantity,
+        bolSelections: item.bolSelectionLines.isNotEmpty
+            ? item.bolSelectionLines
+            : existing.bolSelectionLines,
+        isBolBundleItem: item.isBolBundleItem || existing.isBolBundleItem,
       );
       emit(state.copyWith(items: updated, clearSubmitError: true));
       return;
@@ -187,8 +247,35 @@ class CartCubit extends Cubit<CartState> {
     emit(state.copyWith(tableNumber: value, clearSubmitError: true));
   }
 
+  void selectDiningTable({
+    required String tableNumber,
+    String? diningTableId,
+  }) {
+    emit(
+      state.copyWith(
+        tableNumber: tableNumber,
+        diningTableId: diningTableId,
+        clearDiningTableId: diningTableId == null || diningTableId.isEmpty,
+        clearSubmitError: true,
+      ),
+    );
+  }
+
   void updateCustomerName(String value) {
     emit(state.copyWith(customerName: value, clearSubmitError: true));
+  }
+
+  void updateNotes(String value) {
+    emit(state.copyWith(notes: value, clearSubmitError: true));
+  }
+
+  void updateDiscountAmount(double value) {
+    emit(
+      state.copyWith(
+        discountAmount: _roundMoney(value.clamp(0, double.infinity)),
+        clearSubmitError: true,
+      ),
+    );
   }
 
   void setSubmitting(bool value) {
@@ -203,3 +290,6 @@ class CartCubit extends Cubit<CartState> {
     emit(const CartState());
   }
 }
+
+double _roundMoney(double value) =>
+    double.parse(value.toStringAsFixed(2));

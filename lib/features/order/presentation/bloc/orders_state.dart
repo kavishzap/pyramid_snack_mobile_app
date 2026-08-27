@@ -22,6 +22,15 @@ class OrdersState extends Equatable {
   bool get hasActiveFilters =>
       tableFilter.trim().isNotEmpty || nameFilter.trim().isNotEmpty;
 
+  static const recentWindow = Duration(hours: 36);
+
+  bool _isRecent(OrderModel order) {
+    final created = order.createdAt ?? order.orderDate;
+    if (created == null) return true;
+    final cutoff = DateTime.now().subtract(recentWindow);
+    return !created.toLocal().isBefore(cutoff);
+  }
+
   List<OrderModel> get filteredOrders {
     var result = orders;
 
@@ -41,6 +50,11 @@ class OrdersState extends Equatable {
 
     return result;
   }
+
+  List<OrderModel> get recentOrders => orders.where(_isRecent).toList();
+
+  List<OrderModel> get billableOrders =>
+      recentOrders.where((order) => order.isBillable).toList();
 
   OrdersState copyWith({
     OrdersStatus? status,

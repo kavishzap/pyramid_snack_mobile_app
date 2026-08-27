@@ -12,7 +12,7 @@ class CompanyService {
   final CompanyRepository _repository;
   final LocalCompanyService _local;
 
-  /// Fetches the current company from Supabase and saves it locally.
+  /// Fetches the current tenant from Supabase and saves it locally.
   Future<CompanyModel?> syncForCurrentUser() async {
     final company = await _repository.getCurrentCompany();
     if (company == null) return null;

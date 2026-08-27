@@ -9,17 +9,18 @@ class AppBrandLogo extends StatelessWidget {
     this.borderRadius = 22,
   });
 
-  static const assetPath = 'assets/logo.jpg';
+  static const assetPath = 'assets/lokalpos.png';
 
+  /// Height of the wordmark. Width follows the image aspect ratio.
   final double size;
   final double borderRadius;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: size,
       height: size,
       decoration: BoxDecoration(
+        color: Colors.white,
         borderRadius: BorderRadius.circular(borderRadius),
         boxShadow: [
           BoxShadow(
@@ -32,15 +33,18 @@ class AppBrandLogo extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Image.asset(
         assetPath,
-        width: size,
         height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => ColoredBox(
-          color: AppColors.surfaceMuted,
-          child: Icon(
-            Icons.storefront_rounded,
-            size: size * 0.45,
-            color: AppColors.textTertiary,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => SizedBox(
+          width: size,
+          height: size,
+          child: ColoredBox(
+            color: AppColors.surfaceMuted,
+            child: Icon(
+              Icons.storefront_rounded,
+              size: size * 0.45,
+              color: AppColors.textTertiary,
+            ),
           ),
         ),
       ),

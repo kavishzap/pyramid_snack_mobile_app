@@ -59,9 +59,77 @@ class ReceiptBuilder {
       generator,
       order,
       totalLabel: 'TOTAL',
+      company: company,
+      showVat: true,
     ));
     bytes.addAll(generator.hr());
     bytes.addAll(_footer(generator));
+
+    return bytes;
+  }
+
+  /// Kitchen ticket: order number, time, table/name, items — no prices or logo.
+  static Future<List<int>> buildKitchenTicket(OrderModel order) async {
+    final generator = await _generator();
+    final bytes = <int>[];
+    final printedAt = _formatPrintedAt(order.createdAt ?? DateTime.now());
+
+    bytes.addAll(_initGenerator(generator));
+    bytes.addAll(generator.text(
+      'KITCHEN',
+      styles: _centerBoldStyle,
+    ));
+    bytes.addAll(generator.feed(1));
+    bytes.addAll(generator.text(
+      _safeText(order.orderNumber),
+      styles: _withBase(const PosStyles(
+        align: PosAlign.center,
+        bold: true,
+        height: PosTextSize.size2,
+        width: PosTextSize.size2,
+      )),
+    ));
+    bytes.addAll(generator.feed(1));
+    bytes.addAll(generator.text(
+      'Time: $printedAt',
+      styles: _centerStyle,
+    ));
+
+    final table = order.table.trim();
+    if (table.isNotEmpty) {
+      bytes.addAll(generator.text(
+        _safeText('Table: $table'),
+        styles: _centerBoldStyle,
+      ));
+    }
+
+    final name = order.reference.trim();
+    if (name.isNotEmpty) {
+      bytes.addAll(generator.text(
+        _safeText('Guest: $name'),
+        styles: _centerStyle,
+      ));
+    }
+
+    bytes.addAll(generator.hr());
+    bytes.addAll(_resetTextStyle(generator));
+    bytes.addAll(_kitchenLineItems(generator, order.items));
+
+    final notes = order.notes?.trim();
+    if (notes != null && notes.isNotEmpty) {
+      bytes.addAll(generator.hr());
+      bytes.addAll(generator.text(
+        'NOTES',
+        styles: _withBase(const PosStyles(bold: true)),
+      ));
+      bytes.addAll(generator.text(
+        _safeText(notes),
+        styles: _baseStyle,
+      ));
+    }
+
+    bytes.addAll(generator.feed(2));
+    bytes.addAll(generator.cut());
 
     return bytes;
   }
@@ -126,7 +194,12 @@ class ReceiptBuilder {
     }
 
     bytes.addAll(generator.hr());
-    bytes.addAll(_amountRow(generator, label: 'GRAND TOTAL', amount: total));
+    bytes.addAll(_totalWithVat(
+      generator,
+      label: 'GRAND TOTAL',
+      amount: total,
+      company: company,
+    ));
     bytes.addAll(_footer(generator));
 
     return bytes;
@@ -168,6 +241,8 @@ class ReceiptBuilder {
     Generator generator,
     OrderModel order, {
     String totalLabel = 'Order total',
+    CompanyModel? company,
+    bool showVat = false,
   }) {
     return [
       ...generator.text(
@@ -175,10 +250,23 @@ class ReceiptBuilder {
         styles: _withBase(const PosStyles(bold: true)),
       ),
       ..._lineItems(generator, order.items),
-      ..._amountRow(
+      if (order.discountAmount > 0) ...[
+        ..._amountRow(
+          generator,
+          label: 'Subtotal',
+          amount: order.subtotal,
+        ),
+        ..._amountRow(
+          generator,
+          label: 'Discount',
+          amount: -order.discountAmount,
+        ),
+      ],
+      ..._totalWithVat(
         generator,
         label: totalLabel,
         amount: order.orderTotal,
+        company: showVat ? company : null,
       ),
     ];
   }
@@ -190,18 +278,32 @@ class ReceiptBuilder {
     final bytes = <int>[];
 
     for (final item in items) {
-      bytes.addAll(generator.row([
-        PosColumn(
-          text: _safeText('${item.productName} x${item.quantity}'),
-          width: 8,
+      bytes.addAll(generator.text(
+        _safeText(item.productName),
+        styles: _withBase(const PosStyles(bold: true)),
+      ));
+      bytes.addAll(_qtyAmountRow(
+        generator,
+        label: '${item.quantity} x ${_formatAmount(item.price)}',
+        amount: item.baseTotal,
+      ));
+
+      for (final addon in item.addOns) {
+        final servings = addon.servingsPerItem;
+        final totalQty = addon.totalServings(item.quantity);
+        final name = servings > 1
+            ? '+ ${addon.displayName} x$servings ea'
+            : '+ ${addon.displayName}';
+        bytes.addAll(generator.text(
+          _safeText(name),
           styles: _baseStyle,
-        ),
-        PosColumn(
-          text: CurrencyFormatter.format(item.computedLineTotal),
-          width: 4,
-          styles: _withBase(const PosStyles(align: PosAlign.right)),
-        ),
-      ]));
+        ));
+        bytes.addAll(_qtyAmountRow(
+          generator,
+          label: '$totalQty x ${_formatAmount(addon.unitPrice)}',
+          amount: addon.extraTotal(item.quantity),
+        ));
+      }
 
       if (item.specialInstructions.isNotEmpty) {
         bytes.addAll(generator.text(
@@ -210,25 +312,129 @@ class ReceiptBuilder {
         ));
       }
 
-      for (final addon in item.addOns) {
-        final totalQty = addon.quantity * item.quantity;
-        final totalPrice = addon.lineTotal * item.quantity;
-        bytes.addAll(generator.row([
-          PosColumn(
-            text: _safeText('  + ${addon.name} x$totalQty'),
-            width: 8,
-            styles: _baseStyle,
-          ),
-          PosColumn(
-            text: CurrencyFormatter.format(totalPrice),
-            width: 4,
-            styles: _withBase(const PosStyles(align: PosAlign.right)),
-          ),
-        ]));
+      if (item.hasAddOns) {
+        bytes.addAll(_amountRow(
+          generator,
+          label: 'Item total',
+          amount: item.computedLineTotal,
+        ));
       }
+
+      bytes.addAll(generator.feed(1));
     }
 
     return bytes;
+  }
+
+  static List<int> _kitchenLineItems(
+    Generator generator,
+    List<OrderLineItemModel> items,
+  ) {
+    final bytes = <int>[];
+
+    for (final item in items) {
+      bytes.addAll(generator.text(
+        _safeText('${item.quantity} x ${item.productName}'),
+        styles: _withBase(const PosStyles(
+          bold: true,
+          height: PosTextSize.size2,
+          width: PosTextSize.size1,
+        )),
+      ));
+
+      if (item.category.trim().isNotEmpty) {
+        bytes.addAll(generator.text(
+          _safeText(item.category.trim()),
+          styles: _baseStyle,
+        ));
+      }
+
+      for (final addon in item.addOns) {
+        final servings = addon.servingsPerItem;
+        final totalQty = addon.totalServings(item.quantity);
+        final name = servings > 1
+            ? '  + ${addon.displayName} x$totalQty'
+            : '  + ${addon.displayName} x$totalQty';
+        bytes.addAll(generator.text(
+          _safeText(name),
+          styles: _baseStyle,
+        ));
+      }
+
+      if (item.specialInstructions.isNotEmpty) {
+        bytes.addAll(generator.text(
+          _safeText('  Note: ${item.specialInstructions}'),
+          styles: _withBase(const PosStyles(bold: true)),
+        ));
+      }
+
+      bytes.addAll(generator.feed(1));
+    }
+
+    return bytes;
+  }
+
+  static List<int> _qtyAmountRow(
+    Generator generator, {
+    required String label,
+    required double amount,
+  }) {
+    return generator.row([
+      PosColumn(
+        text: _safeText(label),
+        width: 8,
+        styles: _baseStyle,
+      ),
+      PosColumn(
+        text: CurrencyFormatter.format(amount),
+        width: 4,
+        styles: _withBase(const PosStyles(align: PosAlign.right)),
+      ),
+    ]);
+  }
+
+  static String _formatAmount(double value) => value.toStringAsFixed(2);
+
+  static List<int> _totalWithVat(
+    Generator generator, {
+    required String label,
+    required double amount,
+    CompanyModel? company,
+  }) {
+    final includeVat = _showsVat(company);
+    final bytes = <int>[
+      ..._amountRow(
+        generator,
+        label: label,
+        amount: amount,
+      ),
+    ];
+
+    if (includeVat) {
+      bytes.addAll(generator.text(
+        'VAT incl.',
+        styles: _centerStyle,
+      ));
+    }
+
+    return bytes;
+  }
+
+  static bool _showsVat(CompanyModel? company) {
+    if (company == null) return false;
+    try {
+      return company.showsVat;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _isVatRegistered(CompanyModel company) {
+    try {
+      return company.vatRegistered;
+    } catch (_) {
+      return false;
+    }
   }
 
   static List<int> _amountRow(
@@ -283,6 +489,24 @@ class ReceiptBuilder {
           _safeText(company.companyUsername),
           styles: _centerBoldStyle,
         ));
+      }
+
+      final brn = company.brn?.trim();
+      if (brn != null && brn.isNotEmpty) {
+        bytes.addAll(generator.text(
+          _safeText('BRN: $brn'),
+          styles: _centerStyle,
+        ));
+      }
+
+      if (_isVatRegistered(company)) {
+        final vatNumber = company.vatNumber?.trim();
+        if (vatNumber != null && vatNumber.isNotEmpty) {
+          bytes.addAll(generator.text(
+            _safeText('VAT No: $vatNumber'),
+            styles: _centerStyle,
+          ));
+        }
       }
     }
 

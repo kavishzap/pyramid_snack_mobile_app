@@ -9,6 +9,7 @@ class OrderLineItemModel extends Equatable {
     this.specialInstructions = '',
     this.lineTotal,
     this.addOns = const [],
+    this.sortOrder = 0,
   });
 
   final String productName;
@@ -18,35 +19,49 @@ class OrderLineItemModel extends Equatable {
   final String specialInstructions;
   final double? lineTotal;
   final List<OrderAddOnLineModel> addOns;
+  final int sortOrder;
 
   factory OrderLineItemModel.fromJson(Map<String, dynamic> json) {
-    final addOnsRaw = json['add_ons'];
+    final addOnsRaw = json['order_line_addons'] ?? json['add_ons'];
     final addOns = addOnsRaw is List
         ? addOnsRaw
+            .whereType<Map>()
             .map(
               (item) => OrderAddOnLineModel.fromJson(
-                item as Map<String, dynamic>,
+                Map<String, dynamic>.from(item),
               ),
             )
             .toList()
         : <OrderAddOnLineModel>[];
 
     return OrderLineItemModel(
-      productName: json['product_name'] as String? ?? 'Unknown item',
-      price: _toDouble(json['price']),
-      quantity: _toInt(json['quantity']) ?? 1,
+      productName: json['product_name'] as String? ??
+          json['name'] as String? ??
+          'Unknown item',
+      price: _toDouble(json['unit_price'] ?? json['price']),
+      quantity: _toInt(json['qty'] ?? json['quantity']) ?? 1,
       category: json['category'] as String? ?? '',
       specialInstructions: json['special_instructions'] as String? ?? '',
-      lineTotal: json['line_total'] != null ? _toDouble(json['line_total']) : null,
+      lineTotal:
+          json['line_total'] != null ? _toDouble(json['line_total']) : null,
       addOns: addOns,
+      sortOrder: _toInt(json['sort_order']) ?? 0,
     );
   }
 
+  double get baseTotal => price * quantity;
+
+  double addOnExtra(OrderAddOnLineModel addon) => addon.extraTotal(quantity);
+
+  double get addOnsExtra =>
+      addOns.fold(0.0, (sum, addon) => sum + addOnExtra(addon));
+
   double get computedLineTotal {
     if (lineTotal != null) return lineTotal!;
-    final addOnTotal = addOns.fold(0.0, (sum, addon) => sum + addon.lineTotal);
-    return (price + addOnTotal) * quantity;
+    return baseTotal + addOnsExtra;
   }
+
+  bool get hasAddOns => addOns.isNotEmpty;
 
   static double _toDouble(dynamic value) {
     if (value == null) return 0;
@@ -70,6 +85,7 @@ class OrderLineItemModel extends Equatable {
         specialInstructions,
         lineTotal,
         addOns,
+        sortOrder,
       ];
 }
 
@@ -84,7 +100,36 @@ class OrderAddOnLineModel extends Equatable {
   final double price;
   final int quantity;
 
-  double get lineTotal => price * quantity;
+  static final _qtySuffix = RegExp(
+    r'^(.*?)\s*×\s*(\d+)\s*$',
+  );
+  static final _legacySuffix = RegExp(
+    r'^(.*?)\s*x\s*(\d+)\s*$',
+    caseSensitive: false,
+  );
+
+  String get displayName {
+    final unicode = _qtySuffix.firstMatch(name.trim());
+    if (unicode != null) return unicode.group(1)!.trim();
+    final legacy = _legacySuffix.firstMatch(name.trim());
+    if (legacy != null) return legacy.group(1)!.trim();
+    return name.trim();
+  }
+
+  int get servingsPerItem {
+    final unicode = _qtySuffix.firstMatch(name.trim());
+    if (unicode != null) {
+      return int.tryParse(unicode.group(2) ?? '') ?? 1;
+    }
+    return quantity < 1 ? 1 : quantity;
+  }
+
+  double get unitPrice => price;
+
+  int totalServings(int itemQuantity) => servingsPerItem * itemQuantity;
+
+  double extraTotal(int itemQuantity) =>
+      unitPrice * totalServings(itemQuantity);
 
   factory OrderAddOnLineModel.fromJson(Map<String, dynamic> json) {
     return OrderAddOnLineModel(

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/validators.dart';
-import '../../../core/widgets/app_brand_logo.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/app_text_field.dart';
+import 'widgets/auth_layout.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -81,6 +82,8 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } on AuthException catch (e) {
       setState(() => _errorMessage = e.message);
+    } on PostgrestException catch (e) {
+      setState(() => _errorMessage = e.message);
     } catch (_) {
       setState(() => _errorMessage = 'Something went wrong. Please try again.');
     } finally {
@@ -92,95 +95,213 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    return AuthScreenShell(
+      cardBuilder: (compact) => _buildLoginCard(context, compact: compact),
+    );
+  }
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Center(child: AppBrandLogo(size: 72, borderRadius: 18)),
-                  const SizedBox(height: 32),
-                  Text(
-                    'Welcome back',
-                    style: theme.textTheme.headlineMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Sign in to manage orders',
-                    style: theme.textTheme.bodyMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 40),
-                  if (_errorMessage != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.error.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: theme.colorScheme.error.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: Text(
-                        _errorMessage!,
-                        style: TextStyle(
-                          color: theme.colorScheme.error,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  AppTextField(
-                    controller: _emailController,
-                    label: 'Email',
-                    hint: 'you@restaurant.com',
-                    keyboardType: TextInputType.emailAddress,
-                    autocorrect: false,
-                    textInputAction: TextInputAction.next,
-                    validator: AuthValidators.email,
-                    prefixIcon: const Icon(Icons.mail_outline, size: 20),
-                  ),
-                  const SizedBox(height: 16),
-                  AppTextField(
-                    controller: _passwordController,
-                    label: 'Password',
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    validator: AuthValidators.password,
-                    onFieldSubmitted: (_) => _signIn(),
-                    prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        size: 20,
-                      ),
-                      onPressed: () {
-                        setState(() => _obscurePassword = !_obscurePassword);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  AppButton(
-                    label: 'Sign In',
-                    isLoading: _isLoading,
-                    onPressed: _signIn,
-                  ),
-                ],
+  Widget _buildLoginCard(BuildContext context, {required bool compact}) {
+    final theme = Theme.of(context);
+    final gap = compact ? 16.0 : 28.0;
+
+    return AuthCard(
+      compact: compact,
+      child: AutofillGroup(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Welcome back',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontSize: compact ? 22 : 26,
+                ),
               ),
+              const SizedBox(height: 6),
+              Text(
+                'Sign in to manage orders, kitchen, and receipts.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              SizedBox(height: gap),
+              if (_errorMessage != null) ...[
+                AuthErrorBanner(message: _errorMessage!),
+                SizedBox(height: compact ? 14 : 20),
+              ],
+                _LoginField(
+                  controller: _emailController,
+                  label: 'Email',
+                  hint: 'you@restaurant.com',
+                  compact: compact,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  validator: AuthValidators.email,
+                  autofillHints: const [AutofillHints.email],
+                  prefixIcon: Icons.mail_outline_rounded,
+                ),
+                SizedBox(height: compact ? 12 : 16),
+                _LoginField(
+                  controller: _passwordController,
+                  label: 'Password',
+                  hint: 'Enter your password',
+                  compact: compact,
+                  obscureText: _obscurePassword,
+                  textInputAction: TextInputAction.done,
+                  validator: AuthValidators.password,
+                  autofillHints: const [AutofillHints.password],
+                  prefixIcon: Icons.lock_outline_rounded,
+                  onFieldSubmitted: (_) => _signIn(),
+                  suffixIcon: IconButton(
+                    tooltip: _obscurePassword
+                        ? 'Show password'
+                        : 'Hide password',
+                    onPressed: () {
+                      setState(() {
+                        _obscurePassword = !_obscurePassword;
+                      });
+                    },
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                SizedBox(height: gap),
+                AppButton(
+                  label: 'Sign in',
+                  icon: Icons.arrow_forward_rounded,
+                  height: compact ? 48 : 52,
+                  isLoading: _isLoading,
+                  onPressed: _signIn,
+                ),
+                SizedBox(height: compact ? 12 : 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.verified_user_outlined,
+                      size: 14,
+                      color: AppColors.textTertiary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Secure staff access only',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
-      ),
+    );
+  }
+}
+
+class _LoginField extends StatelessWidget {
+  const _LoginField({
+    required this.controller,
+    required this.label,
+    required this.hint,
+    required this.prefixIcon,
+    this.compact = false,
+    this.keyboardType,
+    this.obscureText = false,
+    this.validator,
+    this.textInputAction,
+    this.onFieldSubmitted,
+    this.suffixIcon,
+    this.autofillHints,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final IconData prefixIcon;
+  final bool compact;
+  final TextInputType? keyboardType;
+  final bool obscureText;
+  final String? Function(String?)? validator;
+  final TextInputAction? textInputAction;
+  final void Function(String)? onFieldSubmitted;
+  final Widget? suffixIcon;
+  final Iterable<String>? autofillHints;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(left: 4, bottom: compact ? 6 : 8),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+              letterSpacing: 0.1,
+            ),
+          ),
+        ),
+        TextFormField(
+          controller: controller,
+          keyboardType: keyboardType,
+          obscureText: obscureText,
+          validator: validator,
+          textInputAction: textInputAction,
+          onFieldSubmitted: onFieldSubmitted,
+          autofillHints: autofillHints,
+          autocorrect: false,
+          enableSuggestions: keyboardType == TextInputType.emailAddress,
+          inputFormatters: keyboardType == TextInputType.emailAddress
+              ? [FilteringTextInputFormatter.deny(RegExp(r'\s'))]
+              : null,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            color: AppColors.textPrimary,
+          ),
+          decoration: InputDecoration(
+            hintText: hint,
+            filled: true,
+            fillColor: AppColors.surfaceMuted,
+            prefixIcon: Icon(
+              prefixIcon,
+              size: 20,
+              color: AppColors.textSecondary,
+            ),
+            suffixIcon: suffixIcon,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: compact ? 12 : 16,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide.none,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: const BorderSide(color: AppColors.accent, width: 1.6),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: const BorderSide(color: AppColors.error),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: const BorderSide(color: AppColors.error, width: 1.6),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

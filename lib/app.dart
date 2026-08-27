@@ -8,6 +8,7 @@ import 'core/theme/app_theme.dart';
 import 'features/auth/data/auth_service.dart';
 import 'features/auth/data/mpin_service.dart';
 import 'features/menu/data/repositories/menu_repository.dart';
+import 'features/menu/data/models/menu_period.dart';
 import 'features/menu/presentation/bloc/cart_cubit.dart';
 import 'features/menu/presentation/bloc/menu_cubit.dart';
 import 'features/company/data/company_service.dart';
@@ -58,7 +59,7 @@ class LajoupaApp extends StatelessWidget {
           ),
         ],
         child: MaterialApp.router(
-          title: 'Lajoupa Order',
+          title: 'Lokal POS',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           routerConfig: appRouter.router,
@@ -118,11 +119,23 @@ extension AppScopeExtension on BuildContext {
 
   void goToMpinLogin() => GoRouter.of(this).go(AppRouter.mpinLogin);
 
-  void goToMenu() => GoRouter.of(this).push(AppRouter.menu);
+  void goToMenuPeriod() => GoRouter.of(this).push(AppRouter.menuPeriod);
+
+  void goToMenu([MenuPeriod? period]) {
+    if (period == null) {
+      GoRouter.of(this).push(AppRouter.menuPeriod);
+      return;
+    }
+    GoRouter.of(this).push(AppRouter.menu, extra: period);
+  }
 
   void goToCart() => GoRouter.of(this).push(AppRouter.cart);
 
   void goToOrders() => GoRouter.of(this).push(AppRouter.orders);
+
+  void goToCompileBill() => GoRouter.of(this).push(AppRouter.compileBill);
+
+  void goToSplitBill() => GoRouter.of(this).push(AppRouter.splitBill);
 
   void goToKitchen() => GoRouter.of(this).push(AppRouter.kitchen);
 }

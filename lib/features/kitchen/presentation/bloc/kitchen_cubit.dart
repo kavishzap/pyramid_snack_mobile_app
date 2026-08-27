@@ -53,7 +53,7 @@ class KitchenCubit extends Cubit<KitchenState> {
     }
   }
 
-  Future<void> completeOrder(int orderId) async {
+  Future<void> completeOrder(String orderId) async {
     emit(state.copyWith(
       completingOrderId: orderId,
       clearError: true,
@@ -107,7 +107,7 @@ class KitchenCubit extends Cubit<KitchenState> {
     );
   }
 
-  void _removeOrder(int orderId) {
+  void _removeOrder(String orderId) {
     final orders =
         state.orders.where((order) => order.id != orderId).toList();
     if (orders.length == state.orders.length) return;

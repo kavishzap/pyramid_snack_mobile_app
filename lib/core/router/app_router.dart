@@ -14,8 +14,12 @@ import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/menu/presentation/pages/cart_page.dart';
 import '../../features/menu/presentation/pages/menu_page.dart';
+import '../../features/menu/presentation/pages/menu_period_page.dart';
+import '../../features/menu/data/models/menu_period.dart';
 import '../../features/order/data/repositories/order_repository.dart';
 import '../../features/order/presentation/pages/view_orders_page.dart';
+import '../../features/order/presentation/pages/compile_bill_page.dart';
+import '../../features/order/presentation/pages/split_bill_page.dart';
 import '../../features/kitchen/presentation/pages/kitchen_page.dart';
 
 class AppRouter {
@@ -45,9 +49,12 @@ class AppRouter {
   static const confirmMpin = '/confirm-mpin';
   static const mpinLogin = '/mpin-login';
   static const home = '/home';
+  static const menuPeriod = '/menu-period';
   static const menu = '/menu';
   static const cart = '/cart';
   static const orders = '/orders';
+  static const compileBill = '/compile-bill';
+  static const splitBill = '/split-bill';
   static const kitchen = '/kitchen';
 
   GoRouter get router => GoRouter(
@@ -82,8 +89,18 @@ class AppRouter {
             builder: (context, state) => const HomeScreen(),
           ),
           GoRoute(
+            path: menuPeriod,
+            builder: (context, state) => const MenuPeriodPage(),
+          ),
+          GoRoute(
             path: menu,
-            builder: (context, state) => const MenuPage(),
+            builder: (context, state) {
+              final period = state.extra;
+              if (period is MenuPeriod) {
+                return MenuPage(period: period);
+              }
+              return const MenuPeriodPage();
+            },
           ),
           GoRoute(
             path: cart,
@@ -94,6 +111,14 @@ class AppRouter {
           GoRoute(
             path: orders,
             builder: (context, state) => const ViewOrdersPage(),
+          ),
+          GoRoute(
+            path: compileBill,
+            builder: (context, state) => const CompileBillPage(),
+          ),
+          GoRoute(
+            path: splitBill,
+            builder: (context, state) => const SplitBillPage(),
           ),
           GoRoute(
             path: kitchen,
@@ -115,9 +140,12 @@ class AppRouter {
     final hasRememberedAccount = rememberedUserId != null;
 
     final isProtectedRoute = location == home ||
+        location == menuPeriod ||
         location == menu ||
         location == cart ||
         location == orders ||
+        location == compileBill ||
+        location == splitBill ||
         location == kitchen;
 
     if (userId == null) {
@@ -144,9 +172,12 @@ class AppRouter {
         return null;
       }
       if (location == home ||
+          location == menuPeriod ||
           location == menu ||
           location == cart ||
           location == orders ||
+          location == compileBill ||
+          location == splitBill ||
           location == kitchen) {
         return mpinLogin;
       }
@@ -167,9 +198,12 @@ class AppRouter {
         return null;
       }
       if (location == home ||
+          location == menuPeriod ||
           location == menu ||
           location == cart ||
           location == orders ||
+          location == compileBill ||
+          location == splitBill ||
           location == kitchen) {
         return mpinLogin;
       }

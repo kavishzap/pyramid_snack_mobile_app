@@ -2,21 +2,27 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'local_user_service.dart';
 import '../../company/data/company_service.dart';
+import '../../order/data/gl_accounts_service.dart';
 
 class AuthService {
   AuthService({
     SupabaseClient? client,
     LocalUserService? localUserService,
     CompanyService? companyService,
+    GlAccountsService? glAccountsService,
   })  : _client = client ?? Supabase.instance.client,
         _localUserService = localUserService ?? LocalUserService(),
-        _companyService = companyService ?? CompanyService();
+        _companyService = companyService ?? CompanyService(),
+        _glAccountsService = glAccountsService ?? GlAccountsService();
 
   final SupabaseClient _client;
   final LocalUserService _localUserService;
   final CompanyService _companyService;
+  final GlAccountsService _glAccountsService;
 
   CompanyService get companyService => _companyService;
+
+  GlAccountsService get glAccountsService => _glAccountsService;
 
   LocalUserService get localUserService => _localUserService;
 
@@ -80,12 +86,44 @@ class AuthService {
       throw const AuthException('Sign in failed. Please try again.');
     }
 
+    try {
+      final tenant = await _companyService.syncForCurrentUser();
+      if (tenant == null) {
+        await _client.auth.signOut();
+        throw const AuthException(
+          'No restaurant is linked to this account. Sign in with the owner email.',
+        );
+      }
+
+      if (!tenant.isActive) {
+        await _client.auth.signOut();
+        await _companyService.clearCache();
+        throw const AuthException(
+          'This restaurant account is inactive.',
+        );
+      }
+    } on AuthException {
+      rethrow;
+    } on PostgrestException catch (error) {
+      await _client.auth.signOut();
+      throw AuthException(error.message);
+    } catch (_) {
+      await _client.auth.signOut();
+      throw const AuthException(
+        'Could not load restaurant details. Please try again.',
+      );
+    }
+
     await _localUserService.saveUser(
       userId: user.id,
       email: user.email ?? email.trim(),
     );
 
-    await _companyService.syncForCurrentUser();
+    try {
+      await _glAccountsService.syncForCurrentTenant();
+    } catch (_) {
+      // GL sync is best-effort at sign-in; order posting will retry.
+    }
 
     return user;
   }
@@ -98,6 +136,7 @@ class AuthService {
       await Future.wait([
         _localUserService.clearUser(),
         _companyService.clearCache(),
+        _glAccountsService.clearCache(),
       ]);
     }
   }

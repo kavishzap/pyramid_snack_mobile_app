@@ -20,8 +20,6 @@ class CartLineItem extends StatelessWidget {
   final VoidCallback onRemove;
   final ValueChanged<int> onQuantityChanged;
 
-  String _formatPrice(double price) => CurrencyFormatter.format(price);
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -41,8 +39,10 @@ class CartLineItem extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(item.productName, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(item.category, style: theme.textTheme.bodyMedium),
+                    if (item.category.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(item.category, style: theme.textTheme.bodyMedium),
+                    ],
                   ],
                 ),
               ),
@@ -52,32 +52,53 @@ class CartLineItem extends StatelessWidget {
               ),
             ],
           ),
-          if (item.specialInstructions.isNotEmpty) ...[
+          if (item.specialInstructions.isNotEmpty && !item.isBolBundle) ...[
             const SizedBox(height: 8),
             Text(
               'Note: ${item.specialInstructions}',
               style: theme.textTheme.bodyMedium,
             ),
           ],
-          if (item.addOns.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text('Add-ons', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            ...item.addOns.map(
-              (addon) {
-                final totalQty = addon.quantity * item.quantity;
-                final totalPrice = addon.lineTotal * item.quantity;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    '• ${addon.name} x$totalQty (${_formatPrice(totalPrice)})',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                );
-              },
-            ),
+          if (item.isBolBundle) ...[
+            const SizedBox(height: 8),
+            Text('Selection', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            for (final selection in item.bolSelectionLines) ...[
+              Text(
+                '${selection.quantity} × ${selection.productName}',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 4),
+            ],
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          _PriceRow(
+            label:
+                '${item.quantity} × ${CurrencyFormatter.format(item.price)}',
+            amount: item.price * item.quantity,
+          ),
+          if (item.addOns.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Add-ons', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            for (final addon in item.addOns) ...[
+              Text(
+                addon.quantity > 1
+                    ? '+ ${addon.name}  (×${addon.quantity} each)'
+                    : '+ ${addon.name}',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 2),
+              _PriceRow(
+                label:
+                    '${addon.quantity * item.quantity} × ${CurrencyFormatter.format(addon.price)}',
+                amount: addon.price * addon.quantity * item.quantity,
+                indent: true,
+              ),
+              const SizedBox(height: 6),
+            ],
+          ],
+          const SizedBox(height: 4),
           Row(
             children: [
               QuantitySelector(
@@ -86,14 +107,57 @@ class CartLineItem extends StatelessWidget {
                 onIncrement: () => onQuantityChanged(item.quantity + 1),
               ),
               const Spacer(),
-              Text(
-                _formatPrice(item.lineTotal),
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: AppColors.accent,
-                  fontWeight: FontWeight.w700,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (item.addOns.isNotEmpty)
+                    Text(
+                      'Item total',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  Text(
+                    CurrencyFormatter.format(item.lineTotal),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: AppColors.accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PriceRow extends StatelessWidget {
+  const _PriceRow({
+    required this.label,
+    required this.amount,
+    this.indent = false,
+  });
+
+  final String label;
+  final double amount;
+  final bool indent;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyLarge;
+
+    return Padding(
+      padding: EdgeInsets.only(left: indent ? 16 : 0),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: style)),
+          Text(
+            CurrencyFormatter.format(amount),
+            style: style?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
           ),
         ],
       ),

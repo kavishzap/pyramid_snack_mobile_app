@@ -9,11 +9,13 @@ class MpinInput extends StatefulWidget {
     required this.controller,
     this.onCompleted,
     this.autofocus = false,
+    this.compact = false,
   });
 
   final TextEditingController controller;
   final VoidCallback? onCompleted;
   final bool autofocus;
+  final bool compact;
 
   @override
   State<MpinInput> createState() => _MpinInputState();
@@ -102,67 +104,70 @@ class _MpinInputState extends State<MpinInput> {
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _openKeyboard,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(4, (index) {
-              final filled = digits[index].isNotEmpty;
-              final isActive =
-                  _focusNode.hasFocus && index == text.length.clamp(0, 3);
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(4, (index) {
+                final filled = digits[index].isNotEmpty;
+                final isActive =
+                    _focusNode.hasFocus && index == text.length.clamp(0, 3);
+                final boxSize = widget.compact ? 52.0 : 60.0;
+                final boxHeight = widget.compact ? 58.0 : 68.0;
 
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: 60,
-                height: 68,
-                margin: EdgeInsets.only(right: index < 3 ? 14 : 0),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: filled || isActive ? AppColors.accent : AppColors.border,
-                    width: filled || isActive ? 2 : 1,
-                  ),
-                  boxShadow: [
-                    if (isActive)
-                      BoxShadow(
-                        color: AppColors.accent.withValues(alpha: 0.18),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      )
-                    else
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.04),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: filled
-                    ? Container(
-                        width: 14,
-                        height: 14,
-                        decoration: const BoxDecoration(
-                          gradient: AppColors.accentGradient,
-                          shape: BoxShape.circle,
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: boxSize,
+                  height: boxHeight,
+                  margin: EdgeInsets.only(right: index < 3 ? 12 : 0),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceMuted,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: filled || isActive
+                          ? AppColors.accent
+                          : AppColors.border,
+                      width: filled || isActive ? 2 : 1,
+                    ),
+                    boxShadow: [
+                      if (isActive)
+                        BoxShadow(
+                          color: AppColors.accent.withValues(alpha: 0.18),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
                         ),
-                      )
-                    : null,
-              );
-            }),
-          ),
-        ),
-        const SizedBox(height: 12),
-        AnimatedOpacity(
-          duration: const Duration(milliseconds: 200),
-          opacity: _focusNode.hasFocus ? 0 : 1,
-          child: Text(
-            'Tap the boxes to type',
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.textTertiary.withValues(alpha: 0.9),
+                    ],
+                  ),
+                  alignment: Alignment.center,
+                  child: filled
+                      ? Container(
+                          width: 14,
+                          height: 14,
+                          decoration: const BoxDecoration(
+                            gradient: AppColors.accentGradient,
+                            shape: BoxShape.circle,
+                          ),
+                        )
+                      : null,
+                );
+              }),
             ),
           ),
         ),
+        if (!widget.compact) ...[
+          const SizedBox(height: 12),
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: _focusNode.hasFocus ? 0 : 1,
+            child: Text(
+              'Tap the boxes to type',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textTertiary.withValues(alpha: 0.9),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

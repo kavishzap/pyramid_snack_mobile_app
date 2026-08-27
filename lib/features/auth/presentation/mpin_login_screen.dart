@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../app.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/app_brand_logo.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/mpin_input.dart';
+import 'widgets/auth_layout.dart';
 
 class MpinLoginScreen extends StatefulWidget {
   const MpinLoginScreen({super.key});
@@ -29,8 +29,7 @@ class _MpinLoginScreenState extends State<MpinLoginScreen> {
 
   Future<void> _loadUserInfo() async {
     final authService = context.authService;
-    final email =
-        authService.userEmail ?? await authService.savedEmail();
+    final email = authService.userEmail ?? await authService.savedEmail();
 
     if (!mounted) return;
     setState(() => _displayEmail = email);
@@ -57,8 +56,7 @@ class _MpinLoginScreenState extends State<MpinLoginScreen> {
       final authService = context.authService;
       final mpinService = context.mpinService;
 
-      final userId =
-          authService.userId ?? await authService.savedUserId();
+      final userId = authService.userId ?? await authService.savedUserId();
 
       if (userId == null) {
         if (!mounted) return;
@@ -86,6 +84,10 @@ class _MpinLoginScreenState extends State<MpinLoginScreen> {
       if (!mounted) return;
 
       if (sessionValid) {
+        try {
+          await authService.glAccountsService.syncForCurrentTenant();
+        } catch (_) {}
+        if (!mounted) return;
         context.goToHome();
       } else {
         setState(() {
@@ -118,8 +120,7 @@ class _MpinLoginScreenState extends State<MpinLoginScreen> {
 
       final authService = context.authService;
       final mpinService = context.mpinService;
-      final userId =
-          authService.userId ?? await authService.savedUserId();
+      final userId = authService.userId ?? await authService.savedUserId();
 
       if (userId != null) {
         await mpinService.clearMpin(userId);
@@ -151,98 +152,101 @@ class _MpinLoginScreenState extends State<MpinLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final email = _displayEmail;
+    return AuthScreenShell(
+      cardBuilder: (compact) {
+        final theme = Theme.of(context);
+        final email = _displayEmail;
 
-    return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: IntrinsicHeight(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 48),
-                      const Center(
-                        child: AppBrandLogo(size: 72, borderRadius: 18),
-                      ),
-                      const SizedBox(height: 24),
+        return AuthCard(
+          compact: compact,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Text(
                 'Welcome back',
-                style: theme.textTheme.headlineMedium,
-                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontSize: compact ? 22 : 26,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Enter your 4-digit MPIN to continue.',
+                style: theme.textTheme.bodyMedium,
               ),
               if (email != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  email,
-                  style: theme.textTheme.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
+                const SizedBox(height: 14),
+                _EmailChip(email: email),
               ],
-              const SizedBox(height: 8),
-              Text(
-                'Enter your MPIN to continue',
-                style: theme.textTheme.bodyMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 48),
+              SizedBox(height: compact ? 20 : 28),
               MpinInput(
                 controller: _mpinController,
                 autofocus: true,
+                compact: compact,
                 onCompleted: _verify,
               ),
               if (_errorMessage != null) ...[
-                const SizedBox(height: 20),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.errorSoft,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppColors.error.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.error,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
+                SizedBox(height: compact ? 14 : 18),
+                AuthErrorBanner(message: _errorMessage!),
               ],
-              const SizedBox(height: 32),
+              SizedBox(height: compact ? 20 : 28),
               AppButton(
                 label: 'Unlock',
+                icon: Icons.lock_open_rounded,
+                height: compact ? 48 : 52,
                 isLoading: _isLoading,
                 onPressed: _verify,
                 isEnabled: _mpinController.text.length == 4,
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: compact ? 8 : 12),
               TextButton(
                 onPressed: _isLoading ? null : _forgotMpin,
                 child: const Text('Forgot MPIN?'),
               ),
-              const Spacer(),
-              const SizedBox(height: 16),
               TextButton(
                 onPressed: _isLoading ? null : _switchAccount,
                 child: const Text('Use a different account'),
               ),
-              const SizedBox(height: 16),
-                    ],
-                  ),
-                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EmailChip extends StatelessWidget {
+  const _EmailChip({required this.email});
+
+  final String email;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceMuted,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.person_outline_rounded,
+            size: 16,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              email,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textSecondary,
               ),
-            );
-          },
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }

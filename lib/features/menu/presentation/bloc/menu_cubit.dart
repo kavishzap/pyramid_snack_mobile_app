@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/models/menu_period.dart';
 import '../../data/models/product_model.dart';
 import '../../data/repositories/menu_repository.dart';
 import 'menu_state.dart';
@@ -11,25 +12,59 @@ class MenuCubit extends Cubit<MenuState> {
 
   final MenuRepository _repository;
 
-  Future<void> loadMenu() async {
-    emit(state.copyWith(status: MenuStatus.loading, clearError: true));
+  Future<void> loadMenu({required MenuPeriod period}) async {
+    emit(
+      state.copyWith(
+        status: MenuStatus.loading,
+        period: period,
+        selectedCategory: allCategoryId,
+        searchQuery: '',
+        clearError: true,
+      ),
+    );
 
     try {
       final categories = await _repository.getCategories();
-      final products = await _repository.getProducts();
+      var products = await _repository.getProducts(period: period);
+      final addOnItems = await _repository.getAddOnItems();
+      final bolSourceItems = period == MenuPeriod.day
+          ? await _repository.getBolSourceProducts()
+          : const <ProductModel>[];
+
+      final names = {
+        for (final category in categories) category.id: category.categoryName,
+      };
+      products = products
+          .map((product) {
+            final name = product.productCategory;
+            if (name != null && name.isNotEmpty) return product;
+            return product.copyWith(productCategory: names[product.categoryId]);
+          })
+          .toList();
+
+      final byId = {for (final product in products) product.id: product};
+      for (final addOn in addOnItems) {
+        byId.putIfAbsent(addOn.id, () => addOn);
+      }
+      for (final bolItem in bolSourceItems) {
+        byId.putIfAbsent(bolItem.id, () => bolItem);
+      }
+      products = byId.values.toList();
 
       final nextState = state.copyWith(
         status: MenuStatus.loaded,
+        period: period,
         categories: categories,
         products: products,
         clearError: true,
       );
 
       emit(_applyFilters(nextState));
-    } catch (e) {
+    } catch (_) {
       emit(
         state.copyWith(
           status: MenuStatus.error,
+          period: period,
           errorMessage: 'Could not load menu. Please try again.',
         ),
       );
@@ -48,34 +83,59 @@ class MenuCubit extends Cubit<MenuState> {
     emit(_applyFilters(state.copyWith(sortOption: option)));
   }
 
-  List<ProductModel> get addOnProducts => state.products
-      .where(MenuRepository.isAddOnProduct)
-      .where((product) => product.isEveningProduct)
-      .toList();
+  List<ProductModel> addOnProductsFor(ProductModel parent) {
+    var categoryId = parent.categoryId;
+    var categoryName = parent.productCategory;
+
+    if ((categoryName == null || categoryName.trim().isEmpty) &&
+        categoryId != null &&
+        categoryId.isNotEmpty) {
+      for (final category in state.categories) {
+        if (category.id == categoryId) {
+          categoryName = category.categoryName;
+          break;
+        }
+      }
+    }
+
+    return state.products
+        .where(
+          (product) => MenuRepository.addOnTargetsCategory(
+            addOn: product,
+            categories: state.categories,
+            categoryId: categoryId,
+            categoryName: categoryName,
+          ),
+        )
+        .toList();
+  }
+
+  String get addOnCategoryLabel =>
+      MenuRepository.addOnCategoryLabel(state.categories) ??
+      MenuRepository.addOnCategoryName;
 
   MenuState _applyFilters(MenuState current) {
-    final availableCategories = current.menuCategories
-        .map((category) => category.categoryName.trim().toLowerCase())
-        .toSet();
+    final period = current.period;
+    final selectedId = current.selectedCategory;
+    final selectedCategory = selectedId == allCategoryId
+        ? null
+        : current.menuCategories.where((category) => category.id == selectedId);
+    final selected = selectedCategory != null && selectedCategory.isNotEmpty
+        ? selectedCategory.first
+        : null;
 
-    if (current.selectedCategory != 'All' &&
-        !availableCategories
-            .contains(current.selectedCategory.trim().toLowerCase())) {
-      current = current.copyWith(selectedCategory: 'All');
+    if (selectedId != allCategoryId && selected == null) {
+      current = current.copyWith(selectedCategory: allCategoryId);
     }
 
     var filtered = current.products
-        .where((product) => !MenuRepository.isAddOnProduct(product))
-        .where((product) => product.isEveningProduct)
+        .where(current.isMenuProduct)
+        .where((product) => period == null || product.isAvailableFor(period))
         .toList();
 
-    if (current.selectedCategory != 'All') {
+    if (selected != null) {
       filtered = filtered
-          .where(
-            (product) =>
-                (product.productCategory ?? '').trim().toLowerCase() ==
-                current.selectedCategory.trim().toLowerCase(),
-          )
+          .where((product) => current.productBelongsTo(product, selected))
           .toList();
     }
 
@@ -103,13 +163,11 @@ class MenuCubit extends Cubit<MenuState> {
         );
       case ProductSortOption.priceLowHigh:
         filtered.sort(
-          (a, b) =>
-              a.productSellingPrice.compareTo(b.productSellingPrice),
+          (a, b) => a.productSellingPrice.compareTo(b.productSellingPrice),
         );
       case ProductSortOption.priceHighLow:
         filtered.sort(
-          (a, b) =>
-              b.productSellingPrice.compareTo(a.productSellingPrice),
+          (a, b) => b.productSellingPrice.compareTo(a.productSellingPrice),
         );
     }
 

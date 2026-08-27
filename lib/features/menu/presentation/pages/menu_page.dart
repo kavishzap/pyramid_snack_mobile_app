@@ -3,20 +3,24 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../bloc/cart_cubit.dart';
 import '../bloc/menu_cubit.dart';
 import '../bloc/menu_state.dart';
 import '../widgets/add_to_cart_flow.dart';
 import '../widgets/cart_badge.dart';
-import '../widgets/category_dropdown.dart';
+import '../widgets/category_browser.dart';
 import '../widgets/menu_empty_state.dart';
 import '../widgets/menu_shimmer.dart';
 import '../widgets/product_list_tile.dart';
 import '../widgets/search_bar.dart';
+import '../../data/models/menu_period.dart';
 
 class MenuPage extends StatefulWidget {
-  const MenuPage({super.key});
+  const MenuPage({super.key, required this.period});
+
+  final MenuPeriod period;
 
   @override
   State<MenuPage> createState() => _MenuPageState();
@@ -28,8 +32,16 @@ class _MenuPageState extends State<MenuPage> {
   @override
   void initState() {
     super.initState();
-    context.read<MenuCubit>().loadMenu();
+    context.read<MenuCubit>().loadMenu(period: widget.period);
     _searchController.addListener(() => setState(() {}));
+  }
+
+  @override
+  void didUpdateWidget(MenuPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.period != widget.period) {
+      context.read<MenuCubit>().loadMenu(period: widget.period);
+    }
   }
 
   @override
@@ -40,13 +52,17 @@ class _MenuPageState extends State<MenuPage> {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final useSideCategories = size.width > size.height && size.width >= 700;
+
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => context.pop(),
         ),
-        title: const Text('Menu'),
+        title: Text(widget.period.label),
         actions: [
           BlocBuilder<CartCubit, CartState>(
             builder: (context, cartState) {
@@ -99,9 +115,12 @@ class _MenuPageState extends State<MenuPage> {
               message:
                   state.errorMessage ?? 'Something went wrong. Please try again.',
               actionLabel: 'Retry',
-              onAction: () => context.read<MenuCubit>().loadMenu(),
+              onAction: () =>
+                  context.read<MenuCubit>().loadMenu(period: widget.period),
             );
           }
+
+          final products = _buildProductSection(state);
 
           return Column(
             children: [
@@ -113,9 +132,26 @@ class _MenuPageState extends State<MenuPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              CategoryDropdown(state: state),
-              const SizedBox(height: 8),
-              Expanded(child: _buildProductSection(state)),
+              if (!useSideCategories) ...[
+                CategoryBrowser(state: state),
+                const SizedBox(height: 8),
+              ],
+              Expanded(
+                child: useSideCategories
+                    ? Row(
+                        children: [
+                          SizedBox(
+                            width: 280,
+                            child: CategoryBrowser(
+                              state: state,
+                              vertical: true,
+                            ),
+                          ),
+                          Expanded(child: products),
+                        ],
+                      )
+                    : products,
+              ),
             ],
           );
         },
@@ -124,36 +160,19 @@ class _MenuPageState extends State<MenuPage> {
   }
 
   Widget _buildProductSection(MenuState state) {
-    if (!state.hasCategories) {
-      return const MenuEmptyState(
-        icon: Icons.category_outlined,
-        title: 'No categories yet',
-        message: 'Categories for your company will appear here.',
+    if (!state.hasCategories && !state.hasProducts) {
+      return MenuEmptyState(
+        icon: Icons.inventory_2_outlined,
+        title: 'No items for ${widget.period.label.toLowerCase()}',
+        message: 'Nothing is marked available for this period yet.',
       );
     }
 
     if (!state.hasProducts) {
-      return const MenuEmptyState(
+      return MenuEmptyState(
         icon: Icons.inventory_2_outlined,
-        title: 'No products yet',
-        message: 'Products for your company will appear here.',
-      );
-    }
-
-    final menuProducts = state.products
-        .where(
-          (product) =>
-              (product.productCategory ?? '').trim().toLowerCase() !=
-                  'add on' &&
-              product.isEveningProduct,
-        )
-        .toList();
-
-    if (menuProducts.isEmpty) {
-      return const MenuEmptyState(
-        icon: Icons.inventory_2_outlined,
-        title: 'No products yet',
-        message: 'Products for your company will appear here.',
+        title: 'No items for ${widget.period.label.toLowerCase()}',
+        message: 'Nothing is marked available for this period yet.',
       );
     }
 

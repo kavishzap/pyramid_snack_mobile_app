@@ -6,19 +6,33 @@ import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'printer_config.dart';
 import 'thermal_printer_service.dart';
 
-Future<SavedPrinter?> showPrinterPickerSheet(BuildContext context) {
+Future<SavedPrinter?> showPrinterPickerSheet(
+  BuildContext context, {
+  String title = 'Select Printer',
+  String subtitle = 'Choose a Bluetooth or USB thermal printer.',
+}) {
   return showModalBottomSheet<SavedPrinter>(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (context) => const PrinterPickerSheet(),
+    builder: (context) => PrinterPickerSheet(
+      title: title,
+      subtitle: subtitle,
+    ),
   );
 }
 
 class PrinterPickerSheet extends StatefulWidget {
-  const PrinterPickerSheet({super.key});
+  const PrinterPickerSheet({
+    super.key,
+    this.title = 'Select Printer',
+    this.subtitle = 'Choose a Bluetooth or USB thermal printer.',
+  });
+
+  final String title;
+  final String subtitle;
 
   @override
   State<PrinterPickerSheet> createState() => _PrinterPickerSheetState();
@@ -128,10 +142,10 @@ class _PrinterPickerSheetState extends State<PrinterPickerSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            Text('Select Printer', style: theme.textTheme.titleLarge),
+            Text(widget.title, style: theme.textTheme.titleLarge),
             const SizedBox(height: 8),
             Text(
-              'Choose a Bluetooth or USB thermal printer.',
+              widget.subtitle,
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),

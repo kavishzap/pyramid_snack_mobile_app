@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Central palette for Lajoupa Order — warm restaurant POS, clean and modern.
+/// Central palette for Lokal POS — warm restaurant POS, clean and modern.
 class AppColors {
   AppColors._();
 

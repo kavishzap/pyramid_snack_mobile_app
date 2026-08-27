@@ -4,11 +4,11 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_decorations.dart';
 import '../../../../core/widgets/app_button.dart';
 
-Future<void> showOrderConfirmedDialog({
+Future<bool> showOrderConfirmedDialog({
   required BuildContext context,
   required String orderNumber,
 }) {
-  return showGeneralDialog<void>(
+  return showGeneralDialog<bool>(
     context: context,
     barrierDismissible: false,
     barrierLabel: 'Order Confirmed',
@@ -32,7 +32,7 @@ Future<void> showOrderConfirmedDialog({
         ),
       );
     },
-  );
+  ).then((value) => value ?? false);
 }
 
 class OrderConfirmedDialog extends StatefulWidget {
@@ -123,8 +123,12 @@ class _OrderConfirmedDialogState extends State<OrderConfirmedDialog>
     super.dispose();
   }
 
-  void _close() {
-    Navigator.of(context).pop();
+  void _done() {
+    Navigator.of(context).pop(false);
+  }
+
+  void _sendToKitchen() {
+    Navigator.of(context).pop(true);
   }
 
   @override
@@ -223,14 +227,32 @@ class _OrderConfirmedDialogState extends State<OrderConfirmedDialog>
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Your order has been sent to the kitchen.',
+                          'Your order has been placed successfully.',
                           style: theme.textTheme.bodyMedium,
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 28),
-                        AppButton(
-                          label: 'Done',
-                          onPressed: _close,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: AppButton(
+                                label: 'Done',
+                                variant: AppButtonVariant.outline,
+                                height: 48,
+                                onPressed: _done,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: AppButton(
+                                label: 'Send to Kitchen',
+                                icon: Icons.restaurant_menu_rounded,
+                                variant: AppButtonVariant.success,
+                                height: 48,
+                                onPressed: _sendToKitchen,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

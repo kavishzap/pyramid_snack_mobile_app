@@ -62,7 +62,8 @@ class ReceiptImageLoader {
 
     var working = img.Image.from(decoded);
 
-    if (working.hasAlpha) {
+    final hasAlpha = working.numChannels == 2 || working.numChannels == 4;
+    if (hasAlpha) {
       final flattened = img.Image(width: working.width, height: working.height);
       img.fill(flattened, color: img.ColorRgb8(255, 255, 255));
       img.compositeImage(flattened, working);
@@ -71,8 +72,8 @@ class ReceiptImageLoader {
 
     working = img.grayscale(working);
 
-    // Width must be a multiple of 8 for ESC/POS raster printing.
-    const targetWidth = 176;
+    // 80mm paper is ~576 dots; keep a multiple of 8 for ESC/POS raster.
+    const targetWidth = 384;
     if (working.width != targetWidth) {
       working = img.copyResize(
         working,

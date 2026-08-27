@@ -14,13 +14,13 @@ class KitchenState extends Equatable {
 
   final KitchenStatus status;
   final List<OrderModel> orders;
-  final int? completingOrderId;
+  final String? completingOrderId;
   final String? errorMessage;
 
   KitchenState copyWith({
     KitchenStatus? status,
     List<OrderModel>? orders,
-    int? completingOrderId,
+    String? completingOrderId,
     bool clearCompletingOrderId = false,
     String? errorMessage,
     bool clearError = false,
