@@ -145,9 +145,9 @@ class _ViewOrdersPageState extends State<ViewOrdersPage> {
                             SizedBox(height: 120),
                             MenuEmptyState(
                               icon: Icons.receipt_long_outlined,
-                              title: 'No orders yet',
+                              title: 'No recent orders',
                               message:
-                                  'Place an order and it will show up here.',
+                                  'Orders from the last 36 hours show up here.',
                             ),
                           ],
                         )
@@ -165,7 +165,7 @@ class _ViewOrdersPageState extends State<ViewOrdersPage> {
                           itemBuilder: (context, index) {
                             if (index == 0) {
                               return Text(
-                                '${state.orders.length} orders',
+                                'Last 36 hours · ${state.orders.length} orders',
                                 style: Theme.of(context).textTheme.bodyMedium,
                               );
                             }

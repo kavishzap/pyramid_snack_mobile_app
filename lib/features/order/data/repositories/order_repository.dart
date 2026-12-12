@@ -316,11 +316,15 @@ class OrderRepository {
 
   Future<List<OrderModel>> getOrders() async {
     final tenantId = await _tenantId();
+    final cutoff = DateTime.now().subtract(_recentOrdersWindow);
 
+    // Full history with nested lines and add-ons is large enough to time out
+    // the request. View Orders, compile, and split bill only need this window.
     final response = await _client
         .from('orders')
         .select(_orderSelect)
         .eq('tenant_id', tenantId)
+        .gte('created_at', cutoff.toUtc().toIso8601String())
         .order('created_at', ascending: false);
 
     return _mapOrders(response);
