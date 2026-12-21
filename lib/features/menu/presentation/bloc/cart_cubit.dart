@@ -135,6 +135,8 @@ class CartState extends Equatable {
     this.discountAmount = 0,
     this.isSubmitting = false,
     this.submitError,
+    this.editingOrderId,
+    this.editingOrderNumber,
   });
 
   final List<CartItem> items;
@@ -145,6 +147,11 @@ class CartState extends Equatable {
   final double discountAmount;
   final bool isSubmitting;
   final String? submitError;
+  final String? editingOrderId;
+  final String? editingOrderNumber;
+
+  bool get isEditingOrder =>
+      editingOrderId != null && editingOrderId!.isNotEmpty;
 
   int get totalItems =>
       items.fold(0, (total, item) => total + item.quantity);
@@ -175,6 +182,9 @@ class CartState extends Equatable {
     bool? isSubmitting,
     String? submitError,
     bool clearSubmitError = false,
+    String? editingOrderId,
+    String? editingOrderNumber,
+    bool clearEditingOrder = false,
   }) {
     return CartState(
       items: items ?? this.items,
@@ -186,6 +196,11 @@ class CartState extends Equatable {
       discountAmount: discountAmount ?? this.discountAmount,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       submitError: clearSubmitError ? null : submitError ?? this.submitError,
+      editingOrderId:
+          clearEditingOrder ? null : editingOrderId ?? this.editingOrderId,
+      editingOrderNumber: clearEditingOrder
+          ? null
+          : editingOrderNumber ?? this.editingOrderNumber,
     );
   }
 
@@ -199,6 +214,8 @@ class CartState extends Equatable {
         discountAmount,
         isSubmitting,
         submitError,
+        editingOrderId,
+        editingOrderNumber,
       ];
 }
 
@@ -284,6 +301,24 @@ class CartCubit extends Cubit<CartState> {
 
   void setSubmitError(String? message) {
     emit(state.copyWith(submitError: message));
+  }
+
+  void beginAddingToOrder({
+    required String orderId,
+    required String orderNumber,
+    required String tableNumber,
+    required String customerName,
+    String? diningTableId,
+  }) {
+    emit(
+      CartState(
+        tableNumber: tableNumber,
+        diningTableId: diningTableId,
+        customerName: customerName,
+        editingOrderId: orderId,
+        editingOrderNumber: orderNumber,
+      ),
+    );
   }
 
   void clearCart() {

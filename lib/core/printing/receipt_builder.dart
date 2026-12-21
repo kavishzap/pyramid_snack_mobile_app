@@ -21,6 +21,13 @@ class ReceiptBuilder {
     bold: true,
     codeTable: _codeTable,
   );
+  static const _invoiceTitleStyle = PosStyles(
+    align: PosAlign.center,
+    bold: true,
+    height: PosTextSize.size2,
+    width: PosTextSize.size2,
+    codeTable: _codeTable,
+  );
 
   static CapabilityProfile? _cachedProfile;
   static Future<CapabilityProfile> _profile() async {
@@ -47,7 +54,11 @@ class ReceiptBuilder {
     final bytes = <int>[];
 
     bytes.addAll(_initGenerator(generator));
-    bytes.addAll(await _header(generator, company));
+    bytes.addAll(await _header(
+      generator,
+      company,
+      orderNumbers: [order.orderNumber],
+    ));
     bytes.addAll(_billInfo(
       generator,
       table: order.table,
@@ -113,7 +124,7 @@ class ReceiptBuilder {
 
     bytes.addAll(generator.hr());
     bytes.addAll(_resetTextStyle(generator));
-    bytes.addAll(_kitchenLineItems(generator, order.items));
+    bytes.addAll(_kitchenLineItems(generator, order.kitchenItems));
 
     final notes = order.notes?.trim();
     if (notes != null && notes.isNotEmpty) {
@@ -128,6 +139,66 @@ class ReceiptBuilder {
       ));
     }
 
+    bytes.addAll(generator.feed(2));
+    bytes.addAll(generator.cut());
+
+    return bytes;
+  }
+
+  /// Kitchen cancel ticket: order number, table/name, cancelled items — no prices.
+  static Future<List<int>> buildKitchenCancelTicket({
+    required OrderModel order,
+    required List<OrderLineItemModel> items,
+  }) async {
+    final generator = await _generator();
+    final bytes = <int>[];
+    final printedAt = _formatPrintedAt(DateTime.now());
+
+    bytes.addAll(_initGenerator(generator));
+    bytes.addAll(generator.text(
+      'CANCEL',
+      styles: _invoiceTitleStyle,
+    ));
+    bytes.addAll(generator.feed(1));
+    bytes.addAll(generator.text(
+      _safeText(order.orderNumber),
+      styles: _withBase(const PosStyles(
+        align: PosAlign.center,
+        bold: true,
+        height: PosTextSize.size2,
+        width: PosTextSize.size2,
+      )),
+    ));
+    bytes.addAll(generator.feed(1));
+    bytes.addAll(generator.text(
+      'Time: $printedAt',
+      styles: _centerStyle,
+    ));
+
+    final table = order.table.trim();
+    if (table.isNotEmpty) {
+      bytes.addAll(generator.text(
+        _safeText('Table: $table'),
+        styles: _centerBoldStyle,
+      ));
+    }
+
+    final name = order.reference.trim();
+    if (name.isNotEmpty) {
+      bytes.addAll(generator.text(
+        _safeText('Guest: $name'),
+        styles: _centerStyle,
+      ));
+    }
+
+    bytes.addAll(generator.hr());
+    bytes.addAll(generator.text(
+      'DO NOT PREPARE',
+      styles: _centerBoldStyle,
+    ));
+    bytes.addAll(generator.hr());
+    bytes.addAll(_resetTextStyle(generator));
+    bytes.addAll(_kitchenLineItems(generator, items));
     bytes.addAll(generator.feed(2));
     bytes.addAll(generator.cut());
 
@@ -167,15 +238,21 @@ class ReceiptBuilder {
     required String customerName,
     required double total,
     CompanyModel? company,
+    String? billLabel,
   }) async {
     final generator = await _generator();
     final bytes = <int>[];
 
     bytes.addAll(_initGenerator(generator));
+    final splitLabel = billLabel?.trim() ?? '';
     bytes.addAll(await _header(
       generator,
       company,
-      title: 'Compiled Bill',
+      title: splitLabel.isEmpty ? 'COMPILE BILL' : splitLabel,
+      banner: splitLabel.isEmpty ? 'COMPILE BILL' : 'SPLITTED',
+      orderNumbers: [
+        for (final order in orders) order.orderNumber,
+      ],
     ));
     bytes.addAll(_billInfo(
       generator,
@@ -194,11 +271,11 @@ class ReceiptBuilder {
     }
 
     bytes.addAll(generator.hr());
-    bytes.addAll(_totalWithVat(
+    bytes.addAll(_invoiceTotals(
       generator,
-      label: 'GRAND TOTAL',
-      amount: total,
+      grandTotal: total,
       company: company,
+      fallbackLabel: 'GRAND TOTAL',
     ));
     bytes.addAll(_footer(generator));
 
@@ -249,11 +326,11 @@ class ReceiptBuilder {
         _safeText(order.orderNumber),
         styles: _withBase(const PosStyles(bold: true)),
       ),
-      ..._lineItems(generator, order.items),
+      ..._lineItems(generator, order.billableItems),
       if (order.discountAmount > 0) ...[
         ..._amountRow(
           generator,
-          label: 'Subtotal',
+          label: showVat && _showsVat(company) ? 'Items total' : 'Subtotal',
           amount: order.subtotal,
         ),
         ..._amountRow(
@@ -262,12 +339,19 @@ class ReceiptBuilder {
           amount: -order.discountAmount,
         ),
       ],
-      ..._totalWithVat(
-        generator,
-        label: totalLabel,
-        amount: order.orderTotal,
-        company: showVat ? company : null,
-      ),
+      if (showVat)
+        ..._invoiceTotals(
+          generator,
+          grandTotal: order.orderTotal,
+          company: company,
+          fallbackLabel: totalLabel,
+        )
+      else
+        ..._amountRow(
+          generator,
+          label: totalLabel,
+          amount: order.orderTotal,
+        ),
     ];
   }
 
@@ -284,7 +368,7 @@ class ReceiptBuilder {
       ));
       bytes.addAll(_qtyAmountRow(
         generator,
-        label: '${item.quantity} x ${_formatAmount(item.price)}',
+        label: '${item.quantity} x ${_formatAmount(item.foodUnitPrice)}',
         amount: item.baseTotal,
       ));
 
@@ -292,15 +376,15 @@ class ReceiptBuilder {
         final servings = addon.servingsPerItem;
         final totalQty = addon.totalServings(item.quantity);
         final name = servings > 1
-            ? '+ ${addon.displayName} x$servings ea'
-            : '+ ${addon.displayName}';
+            ? '  + ${addon.displayName} x$servings each'
+            : '  + ${addon.displayName}';
         bytes.addAll(generator.text(
           _safeText(name),
           styles: _baseStyle,
         ));
         bytes.addAll(_qtyAmountRow(
           generator,
-          label: '$totalQty x ${_formatAmount(addon.unitPrice)}',
+          label: '  $totalQty x ${_formatAmount(addon.unitPrice)}',
           amount: addon.extraTotal(item.quantity),
         ));
       }
@@ -309,14 +393,6 @@ class ReceiptBuilder {
         bytes.addAll(generator.text(
           _safeText('  Note: ${item.specialInstructions}'),
           styles: _baseStyle,
-        ));
-      }
-
-      if (item.hasAddOns) {
-        bytes.addAll(_amountRow(
-          generator,
-          label: 'Item total',
-          amount: item.computedLineTotal,
         ));
       }
 
@@ -395,29 +471,53 @@ class ReceiptBuilder {
 
   static String _formatAmount(double value) => value.toStringAsFixed(2);
 
-  static List<int> _totalWithVat(
+  /// Menu prices already include VAT. The printed grand total stays the
+  /// amount charged; subtotal and VAT are split out of that amount.
+  static List<int> _invoiceTotals(
     Generator generator, {
-    required String label,
-    required double amount,
+    required double grandTotal,
+    required String fallbackLabel,
     CompanyModel? company,
   }) {
-    final includeVat = _showsVat(company);
-    final bytes = <int>[
-      ..._amountRow(
+    if (!_showsVat(company) || company == null) {
+      return _amountRow(
         generator,
-        label: label,
-        amount: amount,
-      ),
-    ];
-
-    if (includeVat) {
-      bytes.addAll(generator.text(
-        'VAT incl.',
-        styles: _centerStyle,
-      ));
+        label: fallbackLabel,
+        amount: grandTotal,
+      );
     }
 
-    return bytes;
+    final rate = company.vatRate ?? 0;
+    var vat = _roundMoney(_vatFromGross(grandTotal, rate));
+    var subtotal = _roundMoney(grandTotal - vat);
+    final imbalance = _roundMoney(grandTotal - subtotal - vat);
+    if (imbalance != 0) {
+      subtotal = _roundMoney(subtotal + imbalance);
+    }
+
+    return [
+      ..._amountRow(generator, label: 'Subtotal', amount: subtotal),
+      ..._amountRow(generator, label: _vatRateLabel(rate), amount: vat),
+      ..._amountRow(generator, label: 'Grand total', amount: grandTotal),
+    ];
+  }
+
+  static double _vatFromGross(double gross, double rate) {
+    if (rate > 0 && rate <= 1) {
+      return gross * rate / (1 + rate);
+    }
+    return gross * rate / (100 + rate);
+  }
+
+  static double _roundMoney(double value) =>
+      double.parse(value.toStringAsFixed(2));
+
+  static String _vatRateLabel(double rate) {
+    final percent = rate > 0 && rate <= 1 ? rate * 100 : rate;
+    final text = percent == percent.roundToDouble()
+        ? percent.toStringAsFixed(0)
+        : percent.toStringAsFixed(2);
+    return 'VAT ($text%)';
   }
 
   static bool _showsVat(CompanyModel? company) {
@@ -463,8 +563,39 @@ class ReceiptBuilder {
     Generator generator,
     CompanyModel? company, {
     String title = 'Order Receipt',
+    String? banner,
+    List<String> orderNumbers = const [],
   }) async {
     final bytes = <int>[];
+    final vatInvoice = _showsVat(company);
+    final bannerText = banner?.trim() ?? '';
+
+    if (vatInvoice) {
+      bytes.addAll(generator.text(
+        'VAT INVOICE',
+        styles: _invoiceTitleStyle,
+      ));
+    }
+
+    if (bannerText.isNotEmpty) {
+      bytes.addAll(generator.text(
+        _safeText(bannerText),
+        styles: _centerBoldStyle,
+      ));
+    }
+
+    final printedNumbers = <String>{};
+    for (final orderNumber in orderNumbers) {
+      final trimmed = orderNumber.trim();
+      if (trimmed.isEmpty || !printedNumbers.add(trimmed)) continue;
+      bytes.addAll(generator.text(
+        _safeText(trimmed),
+        styles: _centerBoldStyle,
+      ));
+    }
+    if (vatInvoice || bannerText.isNotEmpty || printedNumbers.isNotEmpty) {
+      bytes.addAll(generator.feed(1));
+    }
 
     if (company != null) {
       final logoPrinted = await _appendLogo(generator, bytes, company);
@@ -510,10 +641,13 @@ class ReceiptBuilder {
       }
     }
 
-    bytes.addAll(generator.text(
-      title,
-      styles: _centerStyle,
-    ));
+    final titleAlreadyShown = bannerText.isNotEmpty && title == bannerText;
+    if ((!vatInvoice || title != 'Order Receipt') && !titleAlreadyShown) {
+      bytes.addAll(generator.text(
+        title,
+        styles: _centerStyle,
+      ));
+    }
     bytes.addAll(generator.hr());
 
     return bytes;

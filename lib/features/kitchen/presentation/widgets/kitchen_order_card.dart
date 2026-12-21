@@ -84,7 +84,7 @@ class KitchenOrderCard extends StatelessWidget {
           const SizedBox(height: 18),
           const Text('Items', style: OrderDisplayStyles.body),
           const SizedBox(height: 14),
-          OrderLineItemsList(items: order.items),
+          OrderLineItemsList(items: order.kitchenItems),
           const SizedBox(height: 12),
           AppButton(
             label: isCompleting ? 'Completing...' : 'Complete',

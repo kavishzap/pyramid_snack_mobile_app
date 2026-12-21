@@ -33,23 +33,57 @@ class _SplitBillPageState extends State<SplitBillPage> {
   String? _tablesError;
 
   List<OrderModel> _matching = const [];
-  final Set<String> _selectedItemKeys = {};
+  final Map<String, int> _unitBill = {};
+  int _billCount = 2;
+  int _activeBill = 1;
   bool _hasLoaded = false;
   String? _selectedCustomerKey;
 
-  static String _itemKey(String orderId, int index) => '$orderId::$index';
+  static String _unitKey(String orderId, int itemIndex, int unitIndex) =>
+      '$orderId::$itemIndex::$unitIndex';
 
-  Iterable<String> _keysForOrder(OrderModel order) sync* {
+  Iterable<String> _unitKeysForOrder(OrderModel order) sync* {
     for (var i = 0; i < order.items.length; i++) {
-      yield _itemKey(order.id, i);
+      if (order.items[i].isCancelled) continue;
+      final quantity = order.items[i].quantity < 1 ? 1 : order.items[i].quantity;
+      for (var unit = 0; unit < quantity; unit++) {
+        yield _unitKey(order.id, i, unit);
+      }
     }
   }
 
-  Iterable<String> get _allItemKeys sync* {
+  Iterable<String> get _allUnitKeys sync* {
     for (final order in _matching) {
-      yield* _keysForOrder(order);
+      yield* _unitKeysForOrder(order);
     }
   }
+
+  Set<String> _keysOnBill(int billIndex) {
+    return {
+      for (final entry in _unitBill.entries)
+        if (entry.value == billIndex) entry.key,
+    };
+  }
+
+  /// Bill 1 shows what is still on it. Later bills show their own units
+  /// plus anything still sitting on Bill 1, so a unit can be moved over.
+  Set<String> _visibleKeysForActiveBill() {
+    if (_activeBill == 0) return _keysOnBill(0);
+    return {
+      for (final entry in _unitBill.entries)
+        if (entry.value == 0 || entry.value == _activeBill) entry.key,
+    };
+  }
+
+  void _resetBills() {
+    _unitBill
+      ..clear()
+      ..addEntries(_allUnitKeys.map((key) => MapEntry(key, 0)));
+    _billCount = 2;
+    _activeBill = 1;
+  }
+
+  double _roundMoney(double value) => double.parse(value.toStringAsFixed(2));
 
   @override
   void initState() {
@@ -127,9 +161,7 @@ class _SplitBillPageState extends State<SplitBillPage> {
     setState(() {
       _hasLoaded = true;
       _matching = matching;
-      _selectedItemKeys
-        ..clear()
-        ..addAll(_allItemKeys);
+      _resetBills();
     });
   }
 
@@ -143,51 +175,88 @@ class _SplitBillPageState extends State<SplitBillPage> {
   }
 
   void _toggleItem(String key) {
+    if (_activeBill == 0 || !_unitBill.containsKey(key)) return;
     setState(() {
-      if (_selectedItemKeys.contains(key)) {
-        _selectedItemKeys.remove(key);
-      } else {
-        _selectedItemKeys.add(key);
-      }
+      _unitBill[key] = _unitBill[key] == _activeBill ? 0 : _activeBill;
     });
   }
 
   void _toggleOrderItems(OrderModel order) {
-    final keys = _keysForOrder(order).toList();
-    final allSelected = keys.every(_selectedItemKeys.contains);
+    if (_activeBill == 0) return;
+    final keys = _unitKeysForOrder(order)
+        .where((key) => _unitBill[key] == 0 || _unitBill[key] == _activeBill)
+        .toList();
+    final allOnThisBill =
+        keys.isNotEmpty && keys.every((key) => _unitBill[key] == _activeBill);
     setState(() {
-      if (allSelected) {
-        _selectedItemKeys.removeAll(keys);
-      } else {
-        _selectedItemKeys.addAll(keys);
+      for (final key in keys) {
+        _unitBill[key] = allOnThisBill ? 0 : _activeBill;
       }
     });
   }
 
   void _selectAll() {
+    if (_activeBill == 0) return;
     setState(() {
-      _selectedItemKeys
-        ..clear()
-        ..addAll(_allItemKeys);
+      for (final key in _visibleKeysForActiveBill()) {
+        _unitBill[key] = _activeBill;
+      }
     });
   }
 
   void _clearSelection() {
-    setState(_selectedItemKeys.clear);
+    if (_activeBill == 0) return;
+    setState(() {
+      for (final key in _keysOnBill(_activeBill)) {
+        _unitBill[key] = 0;
+      }
+    });
   }
 
-  List<OrderModel> get _selectedPartialOrders {
+  void _addBill() {
+    setState(() {
+      _billCount++;
+      _activeBill = _billCount - 1;
+    });
+  }
+
+  List<OrderModel> _ordersForBill(int billIndex) {
     final result = <OrderModel>[];
     for (final order in _matching) {
       final items = <OrderLineItemModel>[];
+      var selectedItemsTotal = 0.0;
+      var orderItemsTotal = 0.0;
+
       for (var i = 0; i < order.items.length; i++) {
-        if (_selectedItemKeys.contains(_itemKey(order.id, i))) {
-          items.add(order.items[i]);
+        final item = order.items[i];
+        final quantity = item.quantity < 1 ? 1 : item.quantity;
+        orderItemsTotal += item.computedLineTotal;
+
+        var selectedQuantity = 0;
+        var selectedTotal = 0.0;
+        for (var unit = 0; unit < quantity; unit++) {
+          final key = _unitKey(order.id, i, unit);
+          if (_unitBill[key] != billIndex) continue;
+          selectedQuantity++;
+          selectedTotal += item.splitUnitTotal(unit);
         }
+        if (selectedQuantity == 0) continue;
+
+        selectedTotal = _roundMoney(selectedTotal);
+        selectedItemsTotal += selectedTotal;
+        items.add(item.forSplitQuantity(selectedQuantity, selectedTotal));
       }
       if (items.isEmpty) continue;
-      final total =
-          items.fold(0.0, (sum, item) => sum + item.computedLineTotal);
+
+      selectedItemsTotal = _roundMoney(selectedItemsTotal);
+      orderItemsTotal = _roundMoney(orderItemsTotal);
+      final discountShare = order.discountAmount <= 0 || orderItemsTotal <= 0
+          ? 0.0
+          : _roundMoney(
+              order.discountAmount * (selectedItemsTotal / orderItemsTotal),
+            );
+      final total = _roundMoney(selectedItemsTotal - discountShare);
+
       result.add(
         OrderModel(
           id: order.id,
@@ -200,6 +269,8 @@ class _SplitBillPageState extends State<SplitBillPage> {
           statusValue: order.statusValue,
           items: items,
           diningTableId: order.diningTableId,
+          subtotalAmount: selectedItemsTotal,
+          discount: discountShare,
           notes: order.notes,
         ),
       );
@@ -207,14 +278,14 @@ class _SplitBillPageState extends State<SplitBillPage> {
     return result;
   }
 
-  int get _selectedItemCount => _selectedItemKeys.length;
+  int get _selectedItemCount => _keysOnBill(_activeBill).length;
 
-  double get _selectedTotal => _selectedPartialOrders.fold(
+  double get _selectedTotal => _ordersForBill(_activeBill).fold(
         0.0,
         (sum, order) => sum + order.orderTotal,
       );
 
-  void _printSplit() {
+  Future<void> _printSplit() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -222,21 +293,32 @@ class _SplitBillPageState extends State<SplitBillPage> {
       );
       return;
     }
-    final selected = _selectedPartialOrders;
-    if (selected.isEmpty) {
+
+    final billsToPrint = <int>[
+      for (var i = 0; i < _billCount; i++)
+        if (_keysOnBill(i).isNotEmpty) i,
+    ];
+    if (billsToPrint.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select at least one item to print.')),
       );
       return;
     }
 
-    printCompiledBillReceipt(
-      context,
-      orders: selected,
-      table: _selectedTableNumber,
-      customerName: name,
-      total: _selectedTotal,
-    );
+    for (final billIndex in billsToPrint) {
+      if (!mounted) return;
+      final orders = _ordersForBill(billIndex);
+      final total = orders.fold(0.0, (sum, order) => sum + order.orderTotal);
+      final printed = await printCompiledBillReceipt(
+        context,
+        orders: orders,
+        table: _selectedTableNumber,
+        customerName: name,
+        total: total,
+        billLabel: 'Bill ${billIndex + 1}',
+      );
+      if (!printed) return;
+    }
   }
 
   @override
@@ -297,7 +379,9 @@ class _SplitBillPageState extends State<SplitBillPage> {
                 _selectedCustomerKey = null;
                 _hasLoaded = false;
                 _matching = const [];
-                _selectedItemKeys.clear();
+                _unitBill.clear();
+                _billCount = 2;
+                _activeBill = 1;
               });
             },
             onNameChanged: (_) {
@@ -311,10 +395,14 @@ class _SplitBillPageState extends State<SplitBillPage> {
           final results = _ResultsPane(
             hasLoaded: _hasLoaded,
             orders: _matching,
-            selectedItemKeys: _selectedItemKeys,
+            selectedItemKeys: _keysOnBill(_activeBill),
+            visibleItemKeys: _visibleKeysForActiveBill(),
             selectedItemCount: _selectedItemCount,
             selectedTotal: _selectedTotal,
-            canPrint: _selectedItemCount > 0 &&
+            billCount: _billCount,
+            activeBill: _activeBill,
+            readOnly: _activeBill == 0,
+            canPrint: _unitBill.isNotEmpty &&
                 _nameController.text.trim().isNotEmpty,
             keyboardOpen: keyboardOpen,
             expandList: useSplit,
@@ -324,10 +412,14 @@ class _SplitBillPageState extends State<SplitBillPage> {
             onSelectAll: _selectAll,
             onClearSelection: _clearSelection,
             onPrint: _printSplit,
+            onSelectBill: (index) => setState(() => _activeBill = index),
+            onAddBill: _addBill,
             onChangeCustomer: () => setState(() {
               _hasLoaded = false;
               _matching = const [];
-              _selectedItemKeys.clear();
+              _unitBill.clear();
+              _billCount = 2;
+              _activeBill = 1;
               _selectedCustomerKey = null;
             }),
           );
@@ -363,12 +455,11 @@ class _SplitBillPageState extends State<SplitBillPage> {
                   ],
                 ),
               ),
-              if (!keyboardOpen &&
-                  _hasLoaded &&
-                  _selectedItemCount > 0)
+              if (!keyboardOpen && _hasLoaded && _unitBill.isNotEmpty)
                 _PrintBar(
                   total: _selectedTotal,
                   count: _selectedItemCount,
+                  billLabel: 'Bill ${_activeBill + 1}',
                   isEnabled: _nameController.text.trim().isNotEmpty,
                   onPrint: _printSplit,
                 ),
@@ -534,8 +625,12 @@ class _ResultsPane extends StatelessWidget {
     required this.hasLoaded,
     required this.orders,
     required this.selectedItemKeys,
+    required this.visibleItemKeys,
     required this.selectedItemCount,
     required this.selectedTotal,
+    required this.billCount,
+    required this.activeBill,
+    required this.readOnly,
     required this.canPrint,
     required this.keyboardOpen,
     required this.onToggleItem,
@@ -543,6 +638,8 @@ class _ResultsPane extends StatelessWidget {
     required this.onSelectAll,
     required this.onClearSelection,
     required this.onPrint,
+    required this.onSelectBill,
+    required this.onAddBill,
     this.expandList = true,
     this.showInlinePrint = true,
     this.onChangeCustomer,
@@ -551,8 +648,12 @@ class _ResultsPane extends StatelessWidget {
   final bool hasLoaded;
   final List<OrderModel> orders;
   final Set<String> selectedItemKeys;
+  final Set<String> visibleItemKeys;
   final int selectedItemCount;
   final double selectedTotal;
+  final int billCount;
+  final int activeBill;
+  final bool readOnly;
   final bool canPrint;
   final bool keyboardOpen;
   final bool expandList;
@@ -562,10 +663,9 @@ class _ResultsPane extends StatelessWidget {
   final VoidCallback onSelectAll;
   final VoidCallback onClearSelection;
   final VoidCallback onPrint;
+  final ValueChanged<int> onSelectBill;
+  final VoidCallback onAddBill;
   final VoidCallback? onChangeCustomer;
-
-  int get _totalItemCount =>
-      orders.fold(0, (sum, order) => sum + order.items.length);
 
   @override
   Widget build(BuildContext context) {
@@ -578,7 +678,7 @@ class _ResultsPane extends StatelessWidget {
           icon: Icons.touch_app_outlined,
           title: 'Pick a customer',
           message:
-              'Load orders for a guest, then tick which items go on this split.',
+              'Load orders for a guest. Bill 1 starts with every unit. Select units on Bill 2 to move them off Bill 1.',
         ),
       );
     }
@@ -610,13 +710,29 @@ class _ResultsPane extends StatelessWidget {
       );
     }
 
+    final visibleOrders = [
+      for (final order in orders)
+        if (order.items.asMap().entries.any((entry) {
+          final quantity = entry.value.quantity < 1 ? 1 : entry.value.quantity;
+          for (var unit = 0; unit < quantity; unit++) {
+            if (visibleItemKeys.contains('${order.id}::${entry.key}::$unit')) {
+              return true;
+            }
+          }
+          return false;
+        }))
+          order,
+    ];
+
     final orderCards = [
-      for (var i = 0; i < orders.length; i++) ...[
+      for (var i = 0; i < visibleOrders.length; i++) ...[
         if (i > 0) const SizedBox(height: 12),
         _SelectableOrderCard(
-          order: orders[i],
+          order: visibleOrders[i],
           selectedItemKeys: selectedItemKeys,
-          onToggleOrder: () => onToggleOrder(orders[i]),
+          visibleItemKeys: visibleItemKeys,
+          readOnly: readOnly,
+          onToggleOrder: () => onToggleOrder(visibleOrders[i]),
           onToggleItem: onToggleItem,
         ),
       ],
@@ -626,27 +742,53 @@ class _ResultsPane extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: expandList ? MainAxisSize.max : MainAxisSize.min,
       children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (var i = 0; i < billCount; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                ChoiceChip(
+                  label: Text('Bill ${i + 1}'),
+                  selected: activeBill == i,
+                  onSelected: (_) => onSelectBill(i),
+                ),
+              ],
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 18),
+                label: const Text('Bill'),
+                onPressed: onAddBill,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
               child: Text(
-                '$selectedItemCount of $_totalItemCount items',
+                'Bill ${activeBill + 1} · $selectedItemCount units',
                 style: theme.textTheme.titleMedium,
               ),
             ),
-            TextButton(
-              onPressed: onSelectAll,
-              child: const Text('All'),
-            ),
-            TextButton(
-              onPressed: onClearSelection,
-              child: const Text('None'),
-            ),
+            if (!readOnly) ...[
+              TextButton(
+                onPressed: onSelectAll,
+                child: const Text('All'),
+              ),
+              TextButton(
+                onPressed: onClearSelection,
+                child: const Text('None'),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 8),
         Text(
-          'Tick individual items for this bill. Leave the rest for another split.',
+          readOnly
+              ? 'Bill 1 keeps every unit that is not moved to another bill.'
+              : 'Tick a unit to move it onto Bill ${activeBill + 1}. It leaves Bill 1.',
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: 12),
@@ -688,7 +830,7 @@ class _ResultsPane extends StatelessWidget {
                   SizedBox(
                     width: 160,
                     child: AppButton(
-                      label: 'Print Split',
+                      label: 'Print Bills',
                       icon: Icons.print_outlined,
                       height: 48,
                       isEnabled: canPrint,
@@ -709,33 +851,50 @@ class _SelectableOrderCard extends StatelessWidget {
   const _SelectableOrderCard({
     required this.order,
     required this.selectedItemKeys,
+    required this.visibleItemKeys,
+    required this.readOnly,
     required this.onToggleOrder,
     required this.onToggleItem,
   });
 
   final OrderModel order;
   final Set<String> selectedItemKeys;
+  final Set<String> visibleItemKeys;
+  final bool readOnly;
   final VoidCallback onToggleOrder;
   final ValueChanged<String> onToggleItem;
 
-  static String _key(String orderId, int index) => '$orderId::$index';
+  static String _key(String orderId, int itemIndex, int unitIndex) =>
+      '$orderId::$itemIndex::$unitIndex';
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final itemKeys = [
-      for (var i = 0; i < order.items.length; i++) _key(order.id, i),
+    final itemKeys = <String>[
+      for (var i = 0; i < order.items.length; i++)
+        for (var unit = 0;
+            unit < (order.items[i].quantity < 1 ? 1 : order.items[i].quantity);
+            unit++)
+          if (visibleItemKeys.contains(_key(order.id, i, unit)))
+            _key(order.id, i, unit),
     ];
     final selectedCount =
         itemKeys.where(selectedItemKeys.contains).length;
     final allSelected =
         itemKeys.isNotEmpty && selectedCount == itemKeys.length;
     final someSelected = selectedCount > 0 && !allSelected;
-    final selectedTotal = [
-      for (var i = 0; i < order.items.length; i++)
-        if (selectedItemKeys.contains(_key(order.id, i)))
-          order.items[i].computedLineTotal,
-    ].fold(0.0, (sum, value) => sum + value);
+    var selectedTotal = 0.0;
+    for (var i = 0; i < order.items.length; i++) {
+      final item = order.items[i];
+      final quantity = item.quantity < 1 ? 1 : item.quantity;
+      for (var unit = 0; unit < quantity; unit++) {
+        final key = _key(order.id, i, unit);
+        if (!visibleItemKeys.contains(key)) continue;
+        if (selectedItemKeys.contains(key)) {
+          selectedTotal += item.splitUnitTotal(unit);
+        }
+      }
+    }
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -753,7 +912,7 @@ class _SelectableOrderCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             InkWell(
-              onTap: onToggleOrder,
+              onTap: readOnly ? null : onToggleOrder,
               borderRadius: BorderRadius.circular(12),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
@@ -789,39 +948,68 @@ class _SelectableOrderCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Tap items to include · header selects whole order',
+              readOnly
+                  ? 'Units still on this bill'
+                  : 'Tap a unit to move it onto this bill',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
-            for (var i = 0; i < order.items.length; i++) ...[
-              if (i > 0) const SizedBox(height: 6),
-              _SelectableItemRow(
-                item: order.items[i],
-                selected: selectedItemKeys.contains(_key(order.id, i)),
-                onTap: () => onToggleItem(_key(order.id, i)),
-              ),
-            ],
+            for (var i = 0; i < order.items.length; i++)
+              if (_unitRows(order.items[i], i).isNotEmpty) ...[
+                if (i > 0) const SizedBox(height: 6),
+                ..._unitRows(order.items[i], i),
+              ],
           ],
         ),
       ),
     );
+  }
+
+  List<Widget> _unitRows(OrderLineItemModel item, int itemIndex) {
+    final quantity = item.quantity < 1 ? 1 : item.quantity;
+    final rows = <Widget>[];
+    for (var unit = 0; unit < quantity; unit++) {
+      final key = _key(order.id, itemIndex, unit);
+      if (!visibleItemKeys.contains(key)) continue;
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 6));
+      rows.add(
+        _SelectableItemRow(
+          item: item,
+          unitNumber: unit + 1,
+          unitCount: quantity,
+          amount: item.splitUnitTotal(unit),
+          selected: selectedItemKeys.contains(key),
+          onTap: readOnly ? null : () => onToggleItem(key),
+        ),
+      );
+    }
+    return rows;
   }
 }
 
 class _SelectableItemRow extends StatelessWidget {
   const _SelectableItemRow({
     required this.item,
+    required this.unitNumber,
+    required this.unitCount,
+    required this.amount,
     required this.selected,
     required this.onTap,
   });
 
   final OrderLineItemModel item;
+  final int unitNumber;
+  final int unitCount;
+  final double amount;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final title = unitCount > 1
+        ? '1 × ${item.productName}  ($unitNumber of $unitCount)'
+        : '1 × ${item.productName}';
 
     return Material(
       color: selected ? AppColors.accentSoft : AppColors.surfaceMuted,
@@ -847,7 +1035,7 @@ class _SelectableItemRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${item.quantity} × ${item.productName}',
+                      title,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -873,7 +1061,7 @@ class _SelectableItemRow extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                CurrencyFormatter.format(item.computedLineTotal),
+                CurrencyFormatter.format(amount),
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -890,12 +1078,14 @@ class _PrintBar extends StatelessWidget {
   const _PrintBar({
     required this.total,
     required this.count,
+    required this.billLabel,
     required this.isEnabled,
     required this.onPrint,
   });
 
   final double total;
   final int count;
+  final String billLabel;
   final bool isEnabled;
   final VoidCallback onPrint;
 
@@ -924,7 +1114,7 @@ class _PrintBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$count item${count == 1 ? '' : 's'}',
+                      '$billLabel · $count unit${count == 1 ? '' : 's'}',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     Text(
@@ -940,7 +1130,7 @@ class _PrintBar extends StatelessWidget {
               SizedBox(
                 width: 170,
                 child: AppButton(
-                  label: 'Print Split',
+                  label: 'Print Bills',
                   icon: Icons.print_outlined,
                   height: 48,
                   isEnabled: isEnabled,

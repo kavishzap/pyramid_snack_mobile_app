@@ -63,7 +63,8 @@ class _ItemBlock extends StatelessWidget {
         ],
         const SizedBox(height: 6),
         _PriceRow(
-          label: '${item.quantity} × ${CurrencyFormatter.format(item.price)}',
+          label:
+              '${item.quantity} × ${CurrencyFormatter.format(item.foodUnitPrice)}',
           amount: item.baseTotal,
           style: bodyStyle,
         ),
@@ -86,7 +87,7 @@ class _ItemBlock extends StatelessWidget {
           const SizedBox(height: 6),
           _PriceRow(
             label: 'Item total',
-            amount: item.computedLineTotal,
+            amount: item.baseTotal + item.addOnsExtra,
             style: (bodyStyle ?? const TextStyle()).copyWith(
               fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,

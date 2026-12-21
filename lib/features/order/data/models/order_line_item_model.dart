@@ -6,12 +6,16 @@ class OrderLineItemModel extends Equatable {
     required this.price,
     required this.quantity,
     required this.category,
+    this.id = '',
+    this.status = 'sent',
     this.specialInstructions = '',
     this.lineTotal,
     this.addOns = const [],
     this.sortOrder = 0,
   });
 
+  final String id;
+  final String status;
   final String productName;
   final double price;
   final int quantity;
@@ -35,6 +39,8 @@ class OrderLineItemModel extends Equatable {
         : <OrderAddOnLineModel>[];
 
     return OrderLineItemModel(
+      id: json['id']?.toString() ?? '',
+      status: _parseStatus(json['status']),
       productName: json['product_name'] as String? ??
           json['name'] as String? ??
           'Unknown item',
@@ -49,7 +55,28 @@ class OrderLineItemModel extends Equatable {
     );
   }
 
-  double get baseTotal => price * quantity;
+  /// Add-on cost for one serving of this item.
+  double get addOnUnitExtra => addOns.fold(
+        0.0,
+        (sum, addon) => sum + addon.unitPrice * addon.servingsPerItem,
+      );
+
+  /// Food price only. Older orders stored the food price with add-ons
+  /// already added into `unit_price`.
+  double get foodUnitPrice {
+    if (!hasAddOns || addOnUnitExtra <= 0) return price;
+
+    final storedLine = lineTotal;
+    final unitPriceIncludesAddOns = storedLine != null &&
+        (storedLine - price * quantity).abs() < 0.05 &&
+        price + 0.001 >= addOnUnitExtra;
+    if (!unitPriceIncludesAddOns) return price;
+
+    final foodPrice = price - addOnUnitExtra;
+    return foodPrice < 0 ? 0 : foodPrice;
+  }
+
+  double get baseTotal => foodUnitPrice * quantity;
 
   double addOnExtra(OrderAddOnLineModel addon) => addon.extraTotal(quantity);
 
@@ -61,7 +88,45 @@ class OrderLineItemModel extends Equatable {
     return baseTotal + addOnsExtra;
   }
 
+  /// Price of one unit, including that unit's add-ons.
+  /// The last unit takes any rounding remainder so the units add up
+  /// to [computedLineTotal].
+  double splitUnitTotal(int unitIndex) {
+    final qty = quantity < 1 ? 1 : quantity;
+    final line = double.parse(computedLineTotal.toStringAsFixed(2));
+    final unit = double.parse((line / qty).toStringAsFixed(2));
+    if (unitIndex >= qty - 1) {
+      return double.parse((line - unit * (qty - 1)).toStringAsFixed(2));
+    }
+    return unit;
+  }
+
+  OrderLineItemModel forSplitQuantity(int selectedQuantity, double selectedTotal) {
+    return OrderLineItemModel(
+      id: id,
+      status: status,
+      productName: productName,
+      price: foodUnitPrice,
+      quantity: selectedQuantity,
+      category: category,
+      specialInstructions: specialInstructions,
+      lineTotal: selectedTotal,
+      addOns: addOns,
+      sortOrder: sortOrder,
+    );
+  }
+
   bool get hasAddOns => addOns.isNotEmpty;
+  bool get isCancelled => status == 'cancelled';
+  bool get isServed => status == 'served';
+  bool get isSent => !isCancelled && !isServed;
+  bool get canChangeQuantity => isSent;
+
+  static String _parseStatus(dynamic value) {
+    final status = value?.toString().trim().toLowerCase();
+    if (status == 'served' || status == 'cancelled') return status!;
+    return 'sent';
+  }
 
   static double _toDouble(dynamic value) {
     if (value == null) return 0;
@@ -78,8 +143,10 @@ class OrderLineItemModel extends Equatable {
 
   @override
   List<Object?> get props => [
-        productName,
-        price,
+      id,
+      status,
+      productName,
+      price,
         quantity,
         category,
         specialInstructions,

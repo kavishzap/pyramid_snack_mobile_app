@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/company/data/company_service.dart';
 import '../../features/company/data/models/company_model.dart';
+import '../../features/order/data/models/order_line_item_model.dart';
 import '../../features/order/data/models/order_model.dart';
 import 'printer_config.dart';
 import 'receipt_builder.dart';
@@ -220,11 +221,25 @@ class ThermalPrinterService {
     await printBytes(bytes);
   }
 
+  Future<void> printKitchenCancelTicket({
+    required OrderModel order,
+    required List<OrderLineItemModel> items,
+  }) async {
+    final bytes = await _buildReceiptBytes(
+      () => ReceiptBuilder.buildKitchenCancelTicket(
+        order: order,
+        items: items,
+      ),
+    );
+    await printBytes(bytes);
+  }
+
   Future<void> printCompiledBill({
     required List<OrderModel> orders,
     required String table,
     required String customerName,
     required double total,
+    String? billLabel,
   }) async {
     final bytes = await _buildReceiptBytes(
       () async {
@@ -235,6 +250,7 @@ class ThermalPrinterService {
           customerName: customerName,
           total: total,
           company: company,
+          billLabel: billLabel,
         );
       },
     );

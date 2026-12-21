@@ -633,7 +633,7 @@ class _CompiledOrderCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             ItemPriceBreakdown(
-              items: order.items,
+              items: order.billableItems,
               dense: true,
             ),
           ],

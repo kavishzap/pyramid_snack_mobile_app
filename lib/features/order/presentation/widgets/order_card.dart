@@ -13,6 +13,8 @@ class OrderCard extends StatelessWidget {
     required this.order,
     required this.onPrint,
     this.onSendToKitchen,
+    this.onModify,
+    this.onComplete,
     this.onCancel,
     this.compact = false,
   });
@@ -20,6 +22,8 @@ class OrderCard extends StatelessWidget {
   final OrderModel order;
   final VoidCallback onPrint;
   final VoidCallback? onSendToKitchen;
+  final VoidCallback? onModify;
+  final VoidCallback? onComplete;
   final VoidCallback? onCancel;
   final bool compact;
 
@@ -82,13 +86,23 @@ class OrderCard extends StatelessWidget {
                 style: theme.textTheme.bodyMedium,
               ),
             ],
+            SizedBox(height: compact ? 12 : 14),
+            _OrderActions(
+              order: order,
+              compact: compact,
+              onPrint: onPrint,
+              onSendToKitchen: onSendToKitchen,
+              onModify: onModify,
+              onComplete: onComplete,
+              onCancel: onCancel,
+            ),
             SizedBox(height: compact ? 12 : 16),
             const Divider(height: 1, color: AppColors.border),
             SizedBox(height: compact ? 12 : 14),
             Text('Items', style: theme.textTheme.titleMedium),
             const SizedBox(height: 10),
             ItemPriceBreakdown(
-              items: order.items,
+              items: order.billableItems,
               dense: true,
             ),
             const SizedBox(height: 12),
@@ -104,14 +118,6 @@ class OrderCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 14),
-            _OrderActions(
-              order: order,
-              compact: compact,
-              onPrint: onPrint,
-              onSendToKitchen: onSendToKitchen,
-              onCancel: onCancel,
             ),
           ],
         ),
@@ -140,6 +146,8 @@ class _OrderActions extends StatelessWidget {
     required this.compact,
     required this.onPrint,
     this.onSendToKitchen,
+    this.onModify,
+    this.onComplete,
     this.onCancel,
   });
 
@@ -147,15 +155,19 @@ class _OrderActions extends StatelessWidget {
   final bool compact;
   final VoidCallback onPrint;
   final VoidCallback? onSendToKitchen;
+  final VoidCallback? onModify;
+  final VoidCallback? onComplete;
   final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
     final showKitchen =
         !order.isCancelled && onSendToKitchen != null;
+    final showModify = order.canModify && onModify != null;
+    final showComplete = order.isOpen && onComplete != null;
     final showCancel = order.canCancel && onCancel != null;
 
-    if (!showKitchen && !showCancel) {
+    if (!showKitchen && !showModify && !showComplete && !showCancel) {
       return AppButton(
         label: 'Print',
         icon: Icons.print_outlined,
@@ -202,6 +214,37 @@ class _OrderActions extends StatelessWidget {
             ],
           ],
         ),
+        if (showModify || showComplete) ...[
+          SizedBox(height: spacing),
+          Row(
+            children: [
+              if (showModify)
+                Expanded(
+                  child: AppButton(
+                    label: 'Modify',
+                    icon: Icons.edit_outlined,
+                    variant: AppButtonVariant.outline,
+                    height: buttonHeight,
+                    dense: true,
+                    fullWidth: true,
+                    onPressed: onModify,
+                  ),
+                ),
+              if (showModify && showComplete) SizedBox(width: spacing),
+              if (showComplete)
+                Expanded(
+                  child: AppButton(
+                    label: 'Complete Bill',
+                    icon: Icons.check_circle_outline_rounded,
+                    height: buttonHeight,
+                    dense: true,
+                    fullWidth: true,
+                    onPressed: onComplete,
+                  ),
+                ),
+            ],
+          ),
+        ],
         if (showCancel) ...[
           SizedBox(height: spacing),
           AppButton(

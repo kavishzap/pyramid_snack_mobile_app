@@ -22,6 +22,7 @@ class OrderModel extends Equatable {
     this.day,
     this.night,
     this.notes,
+    this.kitchenDone = false,
   });
 
   final String id;
@@ -40,6 +41,7 @@ class OrderModel extends Equatable {
   final bool? day;
   final bool? night;
   final String? notes;
+  final bool kitchenDone;
 
   bool get status => statusValue == 'completed';
   bool get isCompleted => status;
@@ -47,8 +49,15 @@ class OrderModel extends Equatable {
   bool get isCancelled => statusValue == 'cancelled';
   bool get isClosed => isCompleted || isCancelled;
   bool get canDelete => isOpen;
+  bool get canModify => isOpen;
   bool get canCancel => !isCancelled;
   bool get isBillable => !isCancelled;
+
+  List<OrderLineItemModel> get billableItems =>
+      items.where((item) => !item.isCancelled).toList();
+
+  List<OrderLineItemModel> get kitchenItems =>
+      items.where((item) => item.isSent).toList();
 
   double get discountAmount => discount ?? 0;
 
@@ -74,6 +83,7 @@ class OrderModel extends Equatable {
       day: day,
       night: night,
       notes: notes,
+      kitchenDone: kitchenDone,
     );
   }
 
@@ -126,6 +136,7 @@ class OrderModel extends Equatable {
       day: json['day'] as bool?,
       night: json['night'] as bool?,
       notes: json['notes'] as String?,
+      kitchenDone: json['kitchen_done'] == true,
     );
   }
 
@@ -227,5 +238,6 @@ class OrderModel extends Equatable {
         day,
         night,
         notes,
+        kitchenDone,
       ];
 }

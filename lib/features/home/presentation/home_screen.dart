@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app.dart';
+import '../../menu/presentation/bloc/cart_cubit.dart';
 import '../../../core/printing/print_helper.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_decorations.dart';
@@ -15,6 +17,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _isLoggingOut = false;
+
+  void _startOrder(BuildContext context) {
+    final cart = context.read<CartCubit>();
+    if (cart.state.isEditingOrder) {
+      cart.clearCart();
+    }
+    context.goToMenuPeriod();
+  }
   bool _headerLoaded = false;
   String? _restaurantName;
   String? _email;
@@ -147,12 +157,12 @@ class _HomeScreenState extends State<HomeScreen> {
               Expanded(
                 child: useGrid
                     ? _LandscapeActions(
-                        onStartOrder: () => context.goToMenuPeriod(),
+                        onStartOrder: () => _startOrder(context),
                         onViewOrders: () => context.goToOrders(),
                       )
                     : _PortraitActions(
                         compact: isLandscape,
-                        onStartOrder: () => context.goToMenuPeriod(),
+                        onStartOrder: () => _startOrder(context),
                         onViewOrders: () => context.goToOrders(),
                       ),
               ),

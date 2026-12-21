@@ -62,7 +62,7 @@ class KitchenCubit extends Cubit<KitchenState> {
     final currentOrders = state.orders;
 
     try {
-      await _repository.completeOrder(orderId);
+      await _repository.markKitchenDone(orderId);
 
       final updated =
           currentOrders.where((item) => item.id != orderId).toList();

@@ -7,15 +7,23 @@ import '../../../../core/widgets/app_button.dart';
 Future<bool> showOrderConfirmedDialog({
   required BuildContext context,
   required String orderNumber,
+  String title = 'Order Confirmed',
+  String message = 'Your order has been placed successfully.',
+  String kitchenLabel = 'Send to Kitchen',
 }) {
   return showGeneralDialog<bool>(
     context: context,
     barrierDismissible: false,
-    barrierLabel: 'Order Confirmed',
+    barrierLabel: title,
     barrierColor: Colors.black54,
     transitionDuration: const Duration(milliseconds: 350),
     pageBuilder: (context, animation, secondaryAnimation) {
-      return OrderConfirmedDialog(orderNumber: orderNumber);
+      return OrderConfirmedDialog(
+        orderNumber: orderNumber,
+        title: title,
+        message: message,
+        kitchenLabel: kitchenLabel,
+      );
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) {
       final curved = CurvedAnimation(
@@ -36,9 +44,18 @@ Future<bool> showOrderConfirmedDialog({
 }
 
 class OrderConfirmedDialog extends StatefulWidget {
-  const OrderConfirmedDialog({super.key, required this.orderNumber});
+  const OrderConfirmedDialog({
+    super.key,
+    required this.orderNumber,
+    this.title = 'Order Confirmed',
+    this.message = 'Your order has been placed successfully.',
+    this.kitchenLabel = 'Send to Kitchen',
+  });
 
   final String orderNumber;
+  final String title;
+  final String message;
+  final String kitchenLabel;
 
   @override
   State<OrderConfirmedDialog> createState() => _OrderConfirmedDialogState();
@@ -213,7 +230,7 @@ class _OrderConfirmedDialogState extends State<OrderConfirmedDialog>
                     child: Column(
                       children: [
                         Text(
-                          'Order Confirmed',
+                          widget.title,
                           style: theme.textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -227,7 +244,7 @@ class _OrderConfirmedDialogState extends State<OrderConfirmedDialog>
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Your order has been placed successfully.',
+                          widget.message,
                           style: theme.textTheme.bodyMedium,
                           textAlign: TextAlign.center,
                         ),
@@ -245,7 +262,7 @@ class _OrderConfirmedDialogState extends State<OrderConfirmedDialog>
                             const SizedBox(width: 10),
                             Expanded(
                               child: AppButton(
-                                label: 'Send to Kitchen',
+                                label: widget.kitchenLabel,
                                 icon: Icons.restaurant_menu_rounded,
                                 variant: AppButtonVariant.success,
                                 height: 48,

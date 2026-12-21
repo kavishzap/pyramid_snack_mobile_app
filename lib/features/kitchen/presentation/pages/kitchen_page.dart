@@ -37,9 +37,9 @@ class _KitchenPageState extends State<KitchenPage> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          title: const Text('Complete order?'),
+          title: const Text('Kitchen done?'),
           content: Text(
-            'Mark ${order.orderNumber} as complete and remove it from the kitchen list?',
+            'Mark ${order.orderNumber} as served and remove it from the kitchen list? The bill stays open.',
           ),
           actions: [
             TextButton(

@@ -10,6 +10,7 @@ import '../../../../core/theme/app_decorations.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../order/data/models/dining_table_model.dart';
+import '../../../order/data/models/order_model.dart';
 import '../../../order/data/repositories/dining_table_repository.dart';
 import '../../../order/data/repositories/order_repository.dart';
 import '../bloc/cart_cubit.dart';
@@ -21,9 +22,13 @@ String _formatOrderError(Object error) {
   if (error is StateError) return error.message;
   if (error is PostgrestException) {
     final message = error.message.toLowerCase();
+    if (message.contains('kitchen_done') ||
+        (message.contains('status') &&
+            (message.contains('schema cache') || message.contains('column')))) {
+      return 'Run db/migrations/add_order_modification.sql in the Supabase SQL editor, then try again.';
+    }
     if (message.contains('discount_amount') ||
-        message.contains('subtotal_amount') ||
-        message.contains('schema cache')) {
+        message.contains('subtotal_amount')) {
       return 'Discount columns are missing in Supabase. Run the SQL migration for orders.subtotal_amount and orders.discount_amount, then try again.';
     }
     final details = error.details?.toString();
@@ -165,7 +170,15 @@ class _CartPageState extends State<CartPage> {
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => context.pop(),
         ),
-        title: const Text('Review Order'),
+        title: BlocBuilder<CartCubit, CartState>(
+          builder: (context, state) {
+            return Text(
+              state.isEditingOrder
+                  ? 'Add to ${state.editingOrderNumber ?? 'order'}'
+                  : 'Review Order',
+            );
+          },
+        ),
       ),
       body: BlocBuilder<CartCubit, CartState>(
         builder: (context, state) {
@@ -306,22 +319,28 @@ class _CartPageState extends State<CartPage> {
   }
 
   Widget _tableField() {
-    return _TableDropdown(
-      tables: _tables,
-      selectedTableId: _selectedTableId,
-      isLoading: _tablesLoading,
-      error: _tablesError,
-      onChanged: _onTableSelected,
-      onRetry: () => _loadTables(
-        context.read<CartCubit>().state.tableNumber,
+    final editing = context.read<CartCubit>().state.isEditingOrder;
+    return IgnorePointer(
+      ignoring: editing,
+      child: _TableDropdown(
+        tables: _tables,
+        selectedTableId: _selectedTableId,
+        isLoading: _tablesLoading,
+        error: _tablesError,
+        onChanged: _onTableSelected,
+        onRetry: () => _loadTables(
+          context.read<CartCubit>().state.tableNumber,
+        ),
       ),
     );
   }
 
   Widget _nameField() {
+    final editing = context.read<CartCubit>().state.isEditingOrder;
     return TextField(
       controller: _nameController,
-      onChanged: context.read<CartCubit>().updateCustomerName,
+      readOnly: editing,
+      onChanged: editing ? null : context.read<CartCubit>().updateCustomerName,
       textCapitalization: TextCapitalization.words,
       textInputAction: TextInputAction.done,
       decoration: const InputDecoration(
@@ -335,6 +354,9 @@ class _CartPageState extends State<CartPage> {
   }
 
   Widget _notesField() {
+    if (context.read<CartCubit>().state.isEditingOrder) {
+      return const Text('New items are added to this open bill.');
+    }
     return TextField(
       controller: _notesController,
       onChanged: context.read<CartCubit>().updateNotes,
@@ -354,6 +376,9 @@ class _CartPageState extends State<CartPage> {
   }
 
   Widget _discountField(CartState state) {
+    if (state.isEditingOrder) {
+      return const SizedBox.shrink();
+    }
     return TextField(
       controller: _discountController,
       onChanged: (value) {
@@ -388,8 +413,49 @@ class _CartPageState extends State<CartPage> {
         return;
       }
 
-      if (!state.hasValidDiscount) {
+      if (!state.isEditingOrder && !state.hasValidDiscount) {
         cartCubit.setSubmitError('Discount cannot exceed the order subtotal.');
+        return;
+      }
+
+      if (state.isEditingOrder) {
+        final newLineIds = await widget.orderRepository.addItemsToOrder(
+          orderId: state.editingOrderId!,
+          items: state.items,
+        );
+        final orderNumber = state.editingOrderNumber ?? 'order';
+        final order =
+            await widget.orderRepository.getOrderById(state.editingOrderId!);
+        if (!context.mounted) return;
+        cartCubit.clearCart();
+        final sendToKitchen = await showOrderConfirmedDialog(
+          context: context,
+          orderNumber: orderNumber,
+          title: 'Items Added',
+          message: 'Send the new items to the kitchen?',
+        );
+        if (!context.mounted) return;
+        if (sendToKitchen && order != null) {
+          final addedIds = newLineIds.toSet();
+          final added = OrderModel(
+            id: order.id,
+            orderNumber: order.orderNumber,
+            orderDate: order.orderDate,
+            createdAt: DateTime.now(),
+            table: order.table,
+            reference: order.reference,
+            orderTotal: order.orderTotal,
+            statusValue: order.statusValue,
+            items: order.items
+                .where((item) => addedIds.contains(item.id))
+                .toList(),
+          );
+          if (added.items.isNotEmpty) {
+            await printKitchenTicket(context, added);
+          }
+        }
+        if (!context.mounted) return;
+        context.goToOrders();
         return;
       }
 
@@ -574,7 +640,7 @@ class _LandscapeCheckoutBar extends StatelessWidget {
             SizedBox(
               width: 220,
               child: AppButton(
-                label: 'Confirm Order',
+                label: state.isEditingOrder ? 'Add to order' : 'Confirm Order',
                 icon: Icons.check_rounded,
                 isLoading: state.isSubmitting,
                 isEnabled: state.canSubmit,
@@ -938,7 +1004,7 @@ class _ConfirmBar extends StatelessWidget {
               ],
               const SizedBox(height: 10),
               AppButton(
-                label: 'Confirm Order',
+                label: state.isEditingOrder ? 'Add to order' : 'Confirm Order',
                 icon: Icons.check_rounded,
                 isLoading: state.isSubmitting,
                 isEnabled: state.canSubmit,

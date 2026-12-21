@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../cart_order_lines.dart';
 import '../gl_accounts_service.dart';
 import '../../../menu/presentation/bloc/cart_cubit.dart';
+import '../models/order_line_item_model.dart';
 import '../models/order_model.dart';
 
 typedef KitchenOrderChanged = void Function(OrderModel order);
@@ -23,6 +24,17 @@ class OrderRepository {
   static const _kitchenWindow = Duration(hours: 24);
   static const _recentOrdersWindow = Duration(hours: 36);
   static const _orderSelect = '''
+    id, tenant_id, order_number, client_name, table_number, dining_table_id,
+    status, kitchen_done, order_date, order_time, subtotal_amount, discount_amount,
+    total_amount, notes, created_by,
+    created_at, updated_at,
+    order_lines (
+      id, menu_item_id, name, qty, unit_price, line_total, sort_order, status,
+      order_line_addons (id, menu_item_id, name, price)
+    )
+  ''';
+
+  static const _orderSelectLegacy = '''
     id, tenant_id, order_number, client_name, table_number, dining_table_id,
     status, order_date, order_time, subtotal_amount, discount_amount,
     total_amount, notes, created_by,
@@ -93,7 +105,7 @@ class OrderRepository {
           clientName: clientName,
           tableNumber: tableNumber,
           diningTableId: diningTableId,
-          status: 'completed',
+          status: 'new',
           orderDate: _formatDate(now),
           orderTime: _formatTime(now),
           subtotal: subtotal,
@@ -259,16 +271,30 @@ class OrderRepository {
         'unit_price': _roundMoney(line.unitPrice),
         'line_total': _roundMoney(line.lineTotal),
         'sort_order': index,
+        'status': 'sent',
       });
     }
 
-    final insertedLines = await _client
-        .from('order_lines')
-        .insert(linePayload)
-        .select('id, sort_order');
+    List<dynamic> insertedLines;
+    try {
+      insertedLines = await _client
+          .from('order_lines')
+          .insert(linePayload)
+          .select('id, sort_order');
+    } on PostgrestException catch (error) {
+      if (!_isMissingModificationColumns(error)) rethrow;
+      final legacyPayload = [
+        for (final row in linePayload)
+          Map<String, dynamic>.from(row)..remove('status'),
+      ];
+      insertedLines = await _client
+          .from('order_lines')
+          .insert(legacyPayload)
+          .select('id, sort_order');
+    }
 
     final lineIdsBySort = <int, String>{};
-    for (final row in insertedLines as List) {
+    for (final row in insertedLines) {
       final map = row as Map<String, dynamic>;
       final sort = _toInt(map['sort_order']) ?? 0;
       final id = map['id']?.toString();
@@ -320,26 +346,26 @@ class OrderRepository {
 
     // Full history with nested lines and add-ons is large enough to time out
     // the request. View Orders, compile, and split bill only need this window.
-    final response = await _client
-        .from('orders')
-        .select(_orderSelect)
-        .eq('tenant_id', tenantId)
-        .gte('created_at', cutoff.toUtc().toIso8601String())
-        .order('created_at', ascending: false);
-
-    return _mapOrders(response);
+    return _fetchOrderList(
+      (select) => _client
+          .from('orders')
+          .select(select)
+          .eq('tenant_id', tenantId)
+          .gte('created_at', cutoff.toUtc().toIso8601String())
+          .order('created_at', ascending: false),
+    );
   }
 
   Future<List<OrderModel>> getRecentOrders() async {
     final cutoff = DateTime.now().subtract(_recentOrdersWindow);
 
-    final response = await _client
-        .from('orders')
-        .select(_orderSelect)
-        .gte('created_at', cutoff.toUtc().toIso8601String())
-        .order('created_at', ascending: false);
-
-    return _mapOrders(response);
+    return _fetchOrderList(
+      (select) => _client
+          .from('orders')
+          .select(select)
+          .gte('created_at', cutoff.toUtc().toIso8601String())
+          .order('created_at', ascending: false),
+    );
   }
 
   Future<List<OrderModel>> getOrdersLast48Hours() => getRecentOrders();
@@ -350,25 +376,66 @@ class OrderRepository {
   Future<List<OrderModel>> getPendingOrders() async {
     final cutoff = DateTime.now().subtract(const Duration(hours: 24));
 
-    final response = await _client
-        .from('orders')
-        .select(_orderSelect)
-        .eq('status', 'new')
-        .gte('created_at', cutoff.toUtc().toIso8601String())
-        .order('created_at', ascending: false);
-
-    return _mapOrders(response);
+    final orders = await _fetchOrderList(
+      (select) => _client
+          .from('orders')
+          .select(select)
+          .eq('status', 'new')
+          .gte('created_at', cutoff.toUtc().toIso8601String())
+          .order('created_at', ascending: false),
+    );
+    return orders.where((order) => !order.kitchenDone).toList();
   }
 
   Future<OrderModel?> getOrderById(String orderId) async {
-    final response = await _client
-        .from('orders')
-        .select(_orderSelect)
-        .eq('id', orderId)
-        .maybeSingle();
+    final response = await _fetchOrderRow(
+      (select) => _client
+          .from('orders')
+          .select(select)
+          .eq('id', orderId)
+          .maybeSingle(),
+    );
 
     if (response == null) return null;
-    return OrderModel.fromJson(response);
+    return OrderModel.fromJson(Map<String, dynamic>.from(response as Map));
+  }
+
+  Future<List<OrderModel>> _fetchOrderList(
+    Future<dynamic> Function(String select) run,
+  ) async {
+    try {
+      return _mapOrders(await run(_orderSelect));
+    } on PostgrestException catch (error) {
+      if (!_isMissingModificationColumns(error)) rethrow;
+      return _mapOrders(await run(_orderSelectLegacy));
+    }
+  }
+
+  Future<dynamic> _fetchOrderRow(
+    Future<dynamic> Function(String select) run,
+  ) async {
+    try {
+      return await run(_orderSelect);
+    } on PostgrestException catch (error) {
+      if (!_isMissingModificationColumns(error)) rethrow;
+      return run(_orderSelectLegacy);
+    }
+  }
+
+  bool _isMissingModificationColumns(PostgrestException error) {
+    final message = '${error.message} ${error.details ?? ''}'.toLowerCase();
+    return message.contains('kitchen_done') ||
+        message.contains('order_lines.status') ||
+        (message.contains('status') &&
+            (message.contains('column') ||
+                message.contains('col ') ||
+                message.contains('schema cache')));
+  }
+
+  Never _throwModificationSchemaError() {
+    throw StateError(
+      'Run db/migrations/add_order_modification.sql in the Supabase SQL editor, then try again.',
+    );
   }
 
   Future<void> completeOrder(String orderId) async {
@@ -377,6 +444,336 @@ class OrderRepository {
         .update({'status': 'completed'})
         .eq('id', orderId)
         .eq('status', 'new');
+  }
+
+  /// Kitchen finished the ticket. The bill stays open until Complete Bill.
+  Future<void> markKitchenDone(String orderId) async {
+    try {
+      final order = await _requireOpenOrder(orderId);
+      for (final item in order.items) {
+        if (item.id.isEmpty || item.isCancelled || item.isServed) continue;
+        await _client
+            .from('order_lines')
+            .update({'status': 'served'})
+            .eq('id', item.id);
+      }
+      await _client
+          .from('orders')
+          .update({'kitchen_done': true})
+          .eq('id', orderId)
+          .eq('status', 'new');
+    } on PostgrestException catch (error) {
+      if (!_isMissingModificationColumns(error)) rethrow;
+      await completeOrder(orderId);
+    }
+  }
+
+  Future<void> markLineServed(String orderId, String lineId) async {
+    try {
+      await _requireOpenOrder(orderId);
+      await _client
+          .from('order_lines')
+          .update({'status': 'served'})
+          .eq('id', lineId)
+          .eq('order_id', orderId)
+          .eq('status', 'sent');
+    } on PostgrestException catch (error) {
+      if (_isMissingModificationColumns(error)) _throwModificationSchemaError();
+      rethrow;
+    }
+  }
+
+  Future<void> updateLineQuantity({
+    required String orderId,
+    required String lineId,
+    required int quantity,
+  }) async {
+    if (quantity < 1) {
+      throw StateError('Quantity must be at least 1.');
+    }
+    final order = await _requireOpenOrder(orderId);
+    final item = _lineById(order, lineId);
+    if (!item.canChangeQuantity) {
+      throw StateError('Only items that have not been served can change quantity.');
+    }
+
+    final unitTotal = item.quantity <= 0
+        ? item.computedLineTotal
+        : item.computedLineTotal / item.quantity;
+    await _client.from('order_lines').update({
+      'qty': quantity,
+      'line_total': _roundMoney(unitTotal * quantity),
+    }).eq('id', lineId);
+
+    await _setKitchenDone(orderId, false);
+    await _recalculateOpenOrder(orderId);
+  }
+
+  Future<void> updateLinePrice({
+    required String orderId,
+    required String lineId,
+    required double unitPrice,
+  }) async {
+    if (unitPrice < 0) {
+      throw StateError('Price cannot be negative.');
+    }
+    final order = await _requireOpenOrder(orderId);
+    final item = _lineById(order, lineId);
+    if (item.isCancelled) {
+      throw StateError('A cancelled item cannot change price.');
+    }
+
+    final price = _roundMoney(unitPrice);
+    final lineTotal = _roundMoney((price + item.addOnUnitExtra) * item.quantity);
+    await _client.from('order_lines').update({
+      'unit_price': price,
+      'line_total': lineTotal,
+    }).eq('id', lineId);
+    await _recalculateOpenOrder(orderId);
+  }
+
+  /// Cancels one item on an open order.
+  /// [keepCharge] leaves a served item on the bill.
+  Future<void> cancelLine({
+    required String orderId,
+    required String lineId,
+    bool keepCharge = false,
+  }) async {
+    final order = await _requireOpenOrder(orderId);
+    final item = _lineById(order, lineId);
+    if (item.isCancelled) return;
+
+    if (item.isServed && keepCharge) {
+      return;
+    }
+
+    try {
+      await _client
+          .from('order_lines')
+          .update({'status': 'cancelled'})
+          .eq('id', lineId);
+    } on PostgrestException catch (error) {
+      if (_isMissingModificationColumns(error)) _throwModificationSchemaError();
+      rethrow;
+    }
+    await _recalculateOpenOrder(orderId);
+
+    final updated = await getOrderById(orderId);
+    if (updated != null && updated.billableItems.isEmpty) {
+      await cancelOrder(orderId);
+    }
+  }
+
+  Future<List<String>> addItemsToOrder({
+    required String orderId,
+    required List<CartItem> items,
+  }) async {
+    if (items.isEmpty) {
+      throw StateError('Add at least one item.');
+    }
+    final order = await _requireOpenOrder(orderId);
+    final tenantId = await _tenantId();
+    var nextSort = 0;
+    for (final item in order.items) {
+      if (item.sortOrder >= nextSort) nextSort = item.sortOrder + 1;
+    }
+
+    final postLines = expandCartItemsForPosting(items);
+    final linePayload = <Map<String, dynamic>>[];
+    for (var index = 0; index < postLines.length; index++) {
+      final line = postLines[index];
+      linePayload.add({
+        'tenant_id': tenantId,
+        'order_id': orderId,
+        'menu_item_id': line.menuItemId,
+        'name': line.name,
+        'qty': line.quantity,
+        'unit_price': _roundMoney(line.unitPrice),
+        'line_total': _roundMoney(line.lineTotal),
+        'sort_order': nextSort + index,
+        'status': 'sent',
+      });
+    }
+
+    List<dynamic> insertedLines;
+    try {
+      insertedLines = await _client
+          .from('order_lines')
+          .insert(linePayload)
+          .select('id, sort_order');
+    } on PostgrestException catch (error) {
+      if (!_isMissingModificationColumns(error)) rethrow;
+      final legacyPayload = [
+        for (final row in linePayload)
+          Map<String, dynamic>.from(row)..remove('status'),
+      ];
+      insertedLines = await _client
+          .from('order_lines')
+          .insert(legacyPayload)
+          .select('id, sort_order');
+    }
+
+    final lineIdsBySort = <int, String>{};
+    final newLineIds = <String>[];
+    for (final row in insertedLines) {
+      final map = row as Map<String, dynamic>;
+      final sort = _toInt(map['sort_order']) ?? 0;
+      final id = map['id']?.toString();
+      if (id != null) {
+        lineIdsBySort[sort] = id;
+        newLineIds.add(id);
+      }
+    }
+
+    final addonPayload = <Map<String, dynamic>>[];
+    for (var index = 0; index < postLines.length; index++) {
+      final lineId = lineIdsBySort[nextSort + index];
+      if (lineId == null) continue;
+      for (final addon in postLines[index].addOns) {
+        if (addon.quantity < 1) continue;
+        addonPayload.add({
+          'tenant_id': tenantId,
+          'order_line_id': lineId,
+          'menu_item_id': addon.productId,
+          'name': addon.quantity > 1
+              ? '${addon.name} ×${addon.quantity}'
+              : addon.name,
+          'price': addon.price,
+        });
+      }
+    }
+    if (addonPayload.isNotEmpty) {
+      await _client.from('order_line_addons').insert(addonPayload);
+    }
+
+    await _setKitchenDone(orderId, false);
+    await _recalculateOpenOrder(orderId);
+    return newLineIds;
+  }
+
+  Future<void> _setKitchenDone(String orderId, bool value) async {
+    try {
+      await _client
+          .from('orders')
+          .update({'kitchen_done': value})
+          .eq('id', orderId);
+    } on PostgrestException catch (error) {
+      if (!_isMissingModificationColumns(error)) rethrow;
+    }
+  }
+
+  Future<void> cancelOpenOrder(String orderId) async {
+    try {
+      await _cancelOpenOrder(orderId);
+    } on PostgrestException catch (error) {
+      if (!_isMissingModificationColumns(error)) rethrow;
+      await cancelOrder(orderId);
+    }
+  }
+
+  Future<void> _cancelOpenOrder(String orderId) async {
+    final order = await _requireOpenOrder(orderId);
+    final servedCharge = order.billableItems.any((item) => item.isServed);
+    if (!servedCharge) {
+      for (final item in order.items) {
+        if (item.id.isEmpty || item.isCancelled) continue;
+        await _client
+            .from('order_lines')
+            .update({'status': 'cancelled'})
+            .eq('id', item.id);
+      }
+      await cancelOrder(orderId);
+      return;
+    }
+
+    for (final item in order.items) {
+      if (item.id.isEmpty || !item.isSent) continue;
+      await _client
+          .from('order_lines')
+          .update({'status': 'cancelled'})
+          .eq('id', item.id);
+    }
+    await _recalculateOpenOrder(orderId);
+  }
+
+  Future<OrderModel> _requireOpenOrder(String orderId) async {
+    final order = await getOrderById(orderId);
+    if (order == null) {
+      throw StateError('Order not found.');
+    }
+    if (!order.isOpen) {
+      throw StateError('Only orders that are still open can be changed.');
+    }
+    if (order.items.any((item) => item.id.isEmpty)) {
+      throw StateError(
+        'Run db/migrations/add_order_modification.sql in Supabase before changing orders.',
+      );
+    }
+    return order;
+  }
+
+  OrderLineItemModel _lineById(OrderModel order, String lineId) {
+    for (final item in order.items) {
+      if (item.id == lineId) return item;
+    }
+    throw StateError('Order item not found.');
+  }
+
+  Future<void> _recalculateOpenOrder(String orderId) async {
+    final order = await getOrderById(orderId);
+    if (order == null || !order.isOpen) return;
+
+    final subtotal = _roundMoney(
+      order.billableItems.fold(0.0, (sum, item) => sum + item.computedLineTotal),
+    );
+    final discount = _roundMoney(order.discountAmount.clamp(0, subtotal));
+    final total = _roundMoney(subtotal - discount);
+
+    final payload = <String, dynamic>{
+      'subtotal_amount': subtotal,
+      'discount_amount': discount,
+      'total_amount': total,
+    };
+    try {
+      await _client.from('orders').update(payload).eq('id', orderId);
+    } on PostgrestException catch (error) {
+      if (!_isMissingDiscountColumns(error)) rethrow;
+      await _client
+          .from('orders')
+          .update({'total_amount': total})
+          .eq('id', orderId);
+    }
+
+    final tenantId = await _tenantId();
+    try {
+      final existing = await _client
+          .from('journal_entries')
+          .select('id')
+          .eq('tenant_id', tenantId)
+          .eq('source', 'sale')
+          .eq('source_ref', order.orderNumber);
+      for (final row in existing as List) {
+        final id = (row as Map)['id']?.toString();
+        if (id != null && id.isNotEmpty) {
+          await _glAccountsService.deleteSaleJournal(id);
+        }
+      }
+      if (total > 0) {
+        await _glAccountsService.postSaleJournalForOrder(
+          tenantId: tenantId,
+          orderId: orderId,
+          orderNumber: order.orderNumber,
+          totalAmount: total,
+          subtotalAmount: subtotal,
+          discountAmount: discount,
+          clientName: order.reference,
+          entryDate: DateTime.now(),
+          createdBy: _client.auth.currentUser?.id,
+        );
+      }
+    } catch (_) {
+      // The order totals are saved even if the journal cannot be refreshed.
+    }
   }
 
   Future<void> cancelOrder(String orderId) async {
@@ -447,7 +844,7 @@ class OrderRepository {
           final order = await _hydrateOrder(payload.newRecord);
           if (order == null) return;
 
-          if (order.isClosed) {
+          if (order.isClosed || order.kitchenDone) {
             onRemoved(order.id);
             return;
           }

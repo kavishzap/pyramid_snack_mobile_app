@@ -16,7 +16,13 @@ class PostOrderLine {
   final double unitPrice;
   final List<CartAddOnRef> addOns;
 
-  double get lineTotal => unitPrice * quantity;
+  double get addOnsPerUnit => addOns.fold(
+        0.0,
+        (sum, addon) => sum + addon.price * addon.quantity,
+      );
+
+  /// Food price plus its add-ons, for the quantity on this line.
+  double get lineTotal => (unitPrice + addOnsPerUnit) * quantity;
 }
 
 class CartAddOnRef {
@@ -47,7 +53,7 @@ List<PostOrderLine> expandCartItemsForPosting(List<CartItem> items) {
         menuItemId: _validUuid(item.productId),
         name: item.productName,
         quantity: item.quantity,
-        unitPrice: item.unitTotal,
+        unitPrice: item.price,
         addOns: item.addOns
             .map(
               (addon) => CartAddOnRef(
