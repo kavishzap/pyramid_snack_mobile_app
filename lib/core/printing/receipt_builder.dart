@@ -57,7 +57,7 @@ class ReceiptBuilder {
     bytes.addAll(await _header(
       generator,
       company,
-      orderNumbers: [order.orderNumber],
+      orderNumbers: [_invoiceNumber(order.orderNumber)],
     ));
     bytes.addAll(_billInfo(
       generator,
@@ -205,6 +205,15 @@ class ReceiptBuilder {
     return bytes;
   }
 
+  /// Printed bills use INV-XXXX. The stored order number stays ORD-XXXX.
+  static String _invoiceNumber(String orderNumber) {
+    final trimmed = orderNumber.trim();
+    if (trimmed.toUpperCase().startsWith('ORD')) {
+      return 'INV${trimmed.substring(3)}';
+    }
+    return trimmed;
+  }
+
   /// Keeps Latin-1 characters like è, é, ñ; replaces unsupported Unicode.
   static String _safeText(String value) {
     return value
@@ -251,7 +260,7 @@ class ReceiptBuilder {
       title: splitLabel.isEmpty ? 'COMPILE BILL' : splitLabel,
       banner: splitLabel.isEmpty ? 'COMPILE BILL' : 'SPLITTED',
       orderNumbers: [
-        for (final order in orders) order.orderNumber,
+        for (final order in orders) _invoiceNumber(order.orderNumber),
       ],
     ));
     bytes.addAll(_billInfo(
@@ -323,7 +332,7 @@ class ReceiptBuilder {
   }) {
     return [
       ...generator.text(
-        _safeText(order.orderNumber),
+        _safeText(_invoiceNumber(order.orderNumber)),
         styles: _withBase(const PosStyles(bold: true)),
       ),
       ..._lineItems(generator, order.billableItems),
