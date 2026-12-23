@@ -124,12 +124,14 @@ class CustomerOption {
     required this.table,
     required this.orderCount,
     required this.total,
+    required this.orderNumbers,
   });
 
   final String name;
   final String table;
   final int orderCount;
   final double total;
+  final List<String> orderNumbers;
 
   static List<CustomerOption> fromOrders(List<OrderModel> orders) {
     final grouped = <String, CustomerOption>{};
@@ -141,12 +143,16 @@ class CustomerOption {
       final table = order.table.trim();
       final key = '${name.toLowerCase()}|$table';
       final existing = grouped[key];
+      final orderNumber = order.orderNumber.trim();
       if (existing == null) {
         grouped[key] = CustomerOption(
           name: name,
           table: table,
           orderCount: 1,
           total: order.orderTotal,
+          orderNumbers: [
+            if (orderNumber.isNotEmpty) orderNumber,
+          ],
         );
       } else {
         grouped[key] = CustomerOption(
@@ -154,6 +160,12 @@ class CustomerOption {
           table: existing.table,
           orderCount: existing.orderCount + 1,
           total: existing.total + order.orderTotal,
+          orderNumbers: [
+            ...existing.orderNumbers,
+            if (orderNumber.isNotEmpty &&
+                !existing.orderNumbers.contains(orderNumber))
+              orderNumber,
+          ],
         );
       }
     }
@@ -213,6 +225,13 @@ class CustomerSelectTile extends StatelessWidget {
                           : 'Table ${customer.table} · ${customer.orderCount} orders',
                       style: theme.textTheme.bodyMedium,
                     ),
+                    if (customer.orderNumbers.isNotEmpty)
+                      Text(
+                        customer.orderNumbers.join(' · '),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                   ],
                 ),
               ),
